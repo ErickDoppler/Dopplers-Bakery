@@ -26,6 +26,7 @@ struct Job {
     std::string error;
     std::string info;                  // short facts for the queue list: "12.3 tok/s", "720x720", "20.0 s"
     double tStart = 0, tEnd = 0;
+    bool cancelling = false;           // Stop was pressed on a running job: it ends at its next step (shown as "Stopping...")
 };
 
 // Handed to a backend while it runs. All calls are thread-safe.
@@ -60,6 +61,8 @@ public:
     void pause(int id);                 // running -> paused, queued -> held
     void resume(int id);
     void cancel(int id);
+    void cancelAndRemove(int id);       // cancel, then take the job out of the list (at once when it is not running, else when it has stopped)
+    int rerun(int id);                  // a new job with the same tab, parameters and title; returns its id (0 if the job is unknown)
     bool busy();
     // Remove one output of a finished job (file is deleted by the caller).
     void dropOutput(int id, const std::string& path);
@@ -73,6 +76,7 @@ private:
     std::vector<Job> jobs_;
     int nextId_ = 1;
     int running_ = 0;
+    int removeAfter_ = 0;               // a running job to erase from the list as soon as it has stopped
     std::atomic<bool> stop_{false};
     std::atomic<bool> cancelFlag_{false};
     std::thread th_;

@@ -1,4 +1,4 @@
-﻿// Main window: operation tabs on the left, queue manager on the right.
+// Main window: operation tabs on the left, queue manager on the right.
 #include "ui/ui.h"
 #include <objbase.h>
 #include <commctrl.h>
@@ -913,7 +913,7 @@ std::string fmtTime(double s) {
 // "37%" while running, otherwise the outcome
 std::string progressText(const Job& j) {
     switch (j.state) {
-    case JobState::Running: return std::to_string((int)(j.progress * 100)) + "%";
+    case JobState::Running: return j.cancelling ? std::string("Stopping...") : std::to_string((int)(j.progress * 100)) + "%";
     case JobState::Paused: return std::to_string((int)(j.progress * 100)) + "% paused";
     case JobState::Queued: return "Queued";
     case JobState::Held: return "Held";
@@ -1036,6 +1036,7 @@ void showSortArrow() {
     }
 }
 void onQueueColumnClick(int col) {
+    if (col >= 5) return;                                                                       // the action buttons column does not sort
     if (g_qSortCol == col) { if (g_qSortAsc) g_qSortAsc = false; else g_qSortCol = -1; }
     else { g_qSortCol = col; g_qSortAsc = true; }
     showSortArrow();
@@ -1089,6 +1090,7 @@ void refreshQueue() {
         for (int c = 0; c < 3; c++) if (now[c] != g_qCache[row][c]) {
             g_qCache[row][c] = now[c];
             std::wstring w = sys::widen(now[c]); ListView_SetItemText(g_qList, (int)row, 2 + c, &w[0]);
+            if (c == 0) ListView_RedrawItems(g_qList, (int)row, (int)row);                       // the state changed: the action buttons of the row may have to change too
         }
     }
     // how many jobs: "Queue: 7 jobs (1 running, 3 waiting, 3 done)"
@@ -1111,7 +1113,7 @@ void refreshQueue() {
     // status line for the active job
     std::string stat = "Idle"; int prog = 0;
     for (auto& j : jobs) if (j.state == JobState::Running || j.state == JobState::Paused) {
-        stat = std::string(j.state == JobState::Paused ? "Paused - " : "") + "Job " + std::to_string(j.id) + ": " + j.status;
+        stat = std::string(j.state == JobState::Paused ? "Paused - " : "") + "Job " + std::to_string(j.id) + ": " + (j.cancelling ? std::string("stopping - it ends when the current step is finished") : j.status);
         prog = (int)(j.progress * 1000);
     }
     uiSetText(g_qStat, stat);
@@ -1147,12 +1149,75 @@ void onQueueCommand(int id) {
     for (size_t i = 0; i < g_qIds.size(); i++) if (g_qIds[i] == jid) ListView_SetItemState(g_qList, (int)i, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
 }
 
+// ----- the three buttons in the last column of every queue row: Cancel, Delete (cancel + remove from the list), Re-run
+const int kQActCol = 5;
+bool qActionRects(int row, RECT out[3]) {
+    RECT r; if (!ListView_GetSubItemRect(g_qList, row, kQActCol, LVIR_BOUNDS, &r)) return false;
+    const int gap = 3, sz = std::min<int>(r.bottom - r.top - 2, 26);                        // small square buttons
+    for (int k = 0; k < 3; k++) out[k] = {r.left + gap + k * (sz + gap), r.top + 1, r.left + gap + k * (sz + gap) + sz, r.top + 1 + sz};
+    return true;
+}
+// icons: Segoe MDL2 Assets (Windows 10/11): stop, trash bin, repeat. Without that font the buttons show S / X / R.
+HFONT qIconFont() {
+    static HFONT f = nullptr; static bool tried = false;
+    if (!tried) { tried = true; f = CreateFontW(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe MDL2 Assets"); }
+    return f;
+}
+void drawQAction(HDC dc, RECT r, int which, bool enabled) {
+    DrawFrameControl(dc, &r, DFC_BUTTON, DFCS_BUTTONPUSH | (enabled ? 0 : DFCS_INACTIVE));
+    static const wchar_t* glyph[3] = {L"\xE71A", L"\xE74D", L"\xE72C"}; static const wchar_t* plain[3] = {L"S", L"X", L"R"};
+    HFONT icon = qIconFont(); HGDIOBJ old = icon ? SelectObject(dc, icon) : nullptr;
+    wchar_t probe = glyph[which][0]; WORD idx = 0; bool have = icon && GetGlyphIndicesW(dc, &probe, 1, &idx, GGI_MARK_NONEXISTING_GLYPHS) != GDI_ERROR && idx != 0xFFFF;
+    SetBkMode(dc, TRANSPARENT); SetTextColor(dc, GetSysColor(enabled ? COLOR_BTNTEXT : COLOR_GRAYTEXT));
+    DrawTextW(dc, have ? glyph[which] : plain[which], -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if (old) SelectObject(dc, old);
+}
+LRESULT onQueueCustomDraw(NMLVCUSTOMDRAW* cd) {
+    switch (cd->nmcd.dwDrawStage) {
+    case CDDS_PREPAINT: return CDRF_NOTIFYITEMDRAW;
+    case CDDS_ITEMPREPAINT: return CDRF_NOTIFYSUBITEMDRAW;
+    case CDDS_ITEMPREPAINT | CDDS_SUBITEM: {
+        if (cd->iSubItem != kQActCol) return CDRF_DODEFAULT;
+        const int row = (int)cd->nmcd.dwItemSpec;
+        RECT b[3]; if (row < 0 || row >= (int)g_qIds.size() || !qActionRects(row, b)) return CDRF_DODEFAULT;
+        Job j; const bool have = JobQueue::get().find(g_qIds[row], j);
+        const bool running = have && (j.state == JobState::Running || j.state == JobState::Paused), pending = have && (j.state == JobState::Queued || j.state == JobState::Held);
+        FillRect(cd->nmcd.hdc, &cd->nmcd.rc, (HBRUSH)(COLOR_WINDOW + 1));
+        // stop: only while the job runs; re-run: not for a job that is still waiting; delete: always (the places of the others stay empty, the buttons keep their positions)
+        if (running) drawQAction(cd->nmcd.hdc, b[0], 0, !j.cancelling);
+        drawQAction(cd->nmcd.hdc, b[1], 1, have);
+        if (have && !pending) drawQAction(cd->nmcd.hdc, b[2], 2, true);
+        return CDRF_SKIPDEFAULT;
+    }
+    }
+    return CDRF_DODEFAULT;
+}
+void onQueueActionClick() {                                                                     // a click in the list: did it land on one of the buttons?
+    LVHITTESTINFO ht = {}; GetCursorPos(&ht.pt); ScreenToClient(g_qList, &ht.pt);
+    const int row = ListView_SubItemHitTest(g_qList, &ht);
+    if (row < 0 || ht.iSubItem != kQActCol || row >= (int)g_qIds.size()) return;
+    RECT b[3]; if (!qActionRects(row, b)) return;
+    int which = -1; for (int k = 0; k < 3; k++) if (PtInRect(&b[k], ht.pt)) which = k;
+    if (which < 0) return;
+    const int jid = g_qIds[row]; auto& q = JobQueue::get();
+    if (which == 0) {
+        Job j; if (!q.find(jid, j) || !(j.state == JobState::Running || j.state == JobState::Paused) || j.cancelling) return;
+        q.cancel(jid);
+    }
+    else if (which == 1) q.cancelAndRemove(jid);
+    else {
+        Job j; if (!q.find(jid, j) || j.state == JobState::Queued || j.state == JobState::Held) return;
+        q.rerun(jid);
+    }
+    g_qDirty = true; refreshQueue();
+}
+
 void buildQueue() {
     g_qTitle = uiMake(g_main, L"STATIC", "Queue", SS_LEFT);
     g_qList = uiMake(g_main, WC_LISTVIEWW, "", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP, IDC_QLIST, WS_EX_CLIENTEDGE);
     ListView_SetExtendedListViewStyle(g_qList, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
-    const wchar_t* cols[] = {L"#", L"Tab", L"Progress", L"Speed / size / length", L"Time"}; int cw[] = {34, 90, 90, 130, 70};
-    for (int i = 0; i < 5; i++) { LVCOLUMNW c = {}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)cols[i]; c.cx = cw[i]; ListView_InsertColumn(g_qList, i, &c); }
+    const wchar_t* cols[] = {L"#", L"Tab", L"Progress", L"Speed / size / length", L"Time", L"Actions"}; int cw[] = {34, 90, 90, 130, 70, 104};
+    for (int i = 0; i < 6; i++) { LVCOLUMNW c = {}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)cols[i]; c.cx = cw[i]; ListView_InsertColumn(g_qList, i, &c); }
     const char* names[] = {"Move up", "Move down", "Remove", "Pause", "Cancel", "Clear finished", "Details...", ""};
     int ids[] = {IDC_QUP, IDC_QDOWN, IDC_QREMOVE, IDC_QPAUSE, IDC_QCANCEL, IDC_QCLEAR, IDC_QDETAILS, 0};
     for (int i = 0; i < 7; i++) g_qBtn[i] = uiMake(g_main, L"BUTTON", names[i], BS_PUSHBUTTON | WS_TABSTOP, ids[i]);
@@ -1357,7 +1422,12 @@ LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         NMHDR* n = (NMHDR*)lp;
         if (n->hwndFrom == ListView_GetHeader(g_qList) && (n->code == HDN_ENDTRACKW || n->code == HDN_ENDTRACKA)) { g_qColsCustom = true; saveQueueUi(); }
         if (n->hwndFrom == g_tab && n->code == TCN_SELCHANGE) showSelectedPage();
-        if (n->hwndFrom == g_qList && n->code == NM_DBLCLK) onQueueCommand(IDC_QDETAILS);
+        if (n->hwndFrom == g_qList && n->code == NM_CUSTOMDRAW) return onQueueCustomDraw((NMLVCUSTOMDRAW*)lp);
+        if (n->hwndFrom == g_qList && n->code == NM_CLICK) { onQueueActionClick(); return 0; }
+        if (n->hwndFrom == g_qList && n->code == NM_DBLCLK) {                                   // a double-click on the buttons is two clicks, not "Details"
+            LVHITTESTINFO ht = {}; GetCursorPos(&ht.pt); ScreenToClient(g_qList, &ht.pt); ListView_SubItemHitTest(g_qList, &ht);
+            if (ht.iSubItem != kQActCol) onQueueCommand(IDC_QDETAILS);
+        }
         if (n->hwndFrom == g_qList && n->code == LVN_COLUMNCLICK) onQueueColumnClick(((NMLISTVIEW*)lp)->iSubItem);
         return 0;
     }

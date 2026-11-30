@@ -79,9 +79,26 @@ void JobQueue::cancel(int id) {
     std::lock_guard<std::mutex> g(m_);
     int i = indexOf(jobs_, id); if (i < 0) return;
     JobState s = jobs_[i].state;
-    if (s == JobState::Running || s == JobState::Paused) { cancelFlag_ = true; if (s == JobState::Paused) jobs_[i].state = JobState::Running; }
+    if (s == JobState::Running || s == JobState::Paused) { cancelFlag_ = true; jobs_[i].cancelling = true; if (s == JobState::Paused) jobs_[i].state = JobState::Running; }
     else if (s == JobState::Queued || s == JobState::Held) jobs_[i].state = JobState::Canceled;
     cv_.notify_all();
+}
+void JobQueue::cancelAndRemove(int id) {
+    std::lock_guard<std::mutex> g(m_);
+    int i = indexOf(jobs_, id); if (i < 0) return;
+    const JobState s = jobs_[i].state;
+    if (s == JobState::Running || s == JobState::Paused) {
+        removeAfter_ = id; cancelFlag_ = true; jobs_[i].cancelling = true; if (s == JobState::Paused) jobs_[i].state = JobState::Running;
+    } else jobs_.erase(jobs_.begin() + i);
+    cv_.notify_all();
+}
+int JobQueue::rerun(int id) {
+    std::lock_guard<std::mutex> g(m_);
+    int i = indexOf(jobs_, id); if (i < 0) return 0;
+    Job j; j.id = nextId_++; j.kind = jobs_[i].kind; j.params = jobs_[i].params; j.title = jobs_[i].title;
+    jobs_.push_back(j);
+    cv_.notify_all();
+    return j.id;
 }
 bool JobQueue::busy() {
     std::lock_guard<std::mutex> g(m_);
@@ -164,12 +181,13 @@ void JobQueue::loop() {
             int i = indexOf(jobs_, job.id);
             if (i >= 0) {
                 Job& j = jobs_[i];
-                j.tEnd = sys::now();
+                j.tEnd = sys::now(); j.cancelling = false;
                 if (cancelFlag_) { j.state = JobState::Canceled; j.status = "cancelled"; }
                 else if (ok) { j.state = JobState::Done; if (j.progress < 1.0f || j.status.empty()) j.status = "done"; j.progress = 1; }      // engines end with a summary at 100 %: keep it
                 else { j.state = JobState::Failed; j.error = err; j.status = "failed"; }
             }
             cancelFlag_ = false;
+            if (removeAfter_ == job.id) { removeAfter_ = 0; int k = indexOf(jobs_, job.id); if (k >= 0) jobs_.erase(jobs_.begin() + k); }
         }
     }
 }
