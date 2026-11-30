@@ -8,4 +8,7 @@ void logLine(const std::string& text);           // append a timestamped line to
 void crashContext(const std::string& what);      // what is running right now; part of the crash report
 void crashGuardBegin(const std::string& what);   // write the marker before a risky GPU job ...
 void crashGuardEnd();                            // ... and remove it when the job ended normally (success or error)
-bool crashGuardRecover(std::string& what);       // true (and the marker is removed) when the previous run died inside a guarded job
+// Looks at what the previous run left behind (and removes the marker). true: take the graphics card out of use. That is
+// the case when the run crashed inside a guarded job, when the PC went down during it, or when it was cut off twice in a
+// row for no known reason. A single cut-off (Stop in a program that runs Bakery, Task Manager) is not held against it.
+bool crashGuardRecover(std::string& what);

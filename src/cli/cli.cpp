@@ -209,6 +209,9 @@ int runCli(const std::vector<std::string>& a) {
     if (a.empty() || a[0] == "help" || a[0] == "--help" || a[0] == "-h") { usage(); return 0; }
     Settings::get().load();
     { std::string what; if (crashGuardRecover(what)) Settings::get().setUiInt("safe_cpu", 1); Compute::setSafeMode(Settings::get().uiInt("safe_cpu", 0) != 0); }
+    // said out loud: without this a program that runs Bakery only sees that everything has become very slow
+    if (Compute::safeMode()) fprintf(stderr, "note: safe mode is on after a crash on the graphics card, so Backend Auto uses the processor (slow). "
+                                             "To try the graphics card again, add --backend CUDA or --backend Vulkan; one job that works ends safe mode.\n");
     Settings::get().autoSelect();      // repairs empty or wrong model choices (checked by file content)
     sys::makeDirs(sys::modelsDir()); sys::makeDirs(sys::outputDir());
     if (a[0] == "models") return cmdModels(a);
