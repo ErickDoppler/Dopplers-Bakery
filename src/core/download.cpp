@@ -25,7 +25,17 @@ static std::string destFor(const std::string& rel) {
 
 std::vector<CatEntry> loadCatalog() {
     std::vector<CatEntry> c;
-    // LLM (Qwen)
+    // LLM (Qwen), uncensored builds only. The 35B model comes with its picture/video part (mmproj) and drafting head (mtp).
+    {
+        CatEntry e; e.id = "llm-qwen4-35b"; e.label = "Qwen4 35B uncensored + vision (64 GB RAM)"; e.kind = Kind::LLM;
+        const std::string hfb = "https://huggingface.co/bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF/resolve/main/";
+        e.files.push_back({hfb + "OpenUncensored_Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf", "LLM/OpenUncensored_Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf", 37308183424ull});
+        e.files.push_back({hfb + "mmproj-OpenUncensored_Qwen4-35B-A3B-Uncensored-f16.gguf", "LLM/mmproj-OpenUncensored_Qwen4-35B-A3B-Uncensored-f16.gguf", 899283680ull});
+        e.files.push_back({"https://huggingface.co/OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF/resolve/main/mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",
+                           "LLM/mtp-OpenUncensored_Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf", 1288913056ull});
+        e.approxBytes = 37308183424ull + 899283680ull + 1288913056ull;
+        c.push_back(e);
+    }
     c.push_back(one("llm-qwen3-4b", "Qwen3 4B Instruct 2507 abliterated, no refusals (Q4_K_M)", Kind::LLM,
         "https://huggingface.co/mradermacher/Huihui-Qwen3-4B-Instruct-2507-abliterated-GGUF/resolve/main/Huihui-Qwen3-4B-Instruct-2507-abliterated.Q4_K_M.gguf",
         "LLM/Huihui-Qwen3-4B-Instruct-2507-abliterated.Q4_K_M.gguf", 2497281312ull));
@@ -65,7 +75,7 @@ std::vector<CatEntry> loadCatalog() {
         "https://huggingface.co/Comfy-Org/ltx-2.3/resolve/main/split_files/loras/ltx_2.3_22b_distilled_1.1_lora_dynamic_fro09_avg_rank_111_bf16.safetensors",
         "loras/ltx_2.3_22b_distilled_1.1_lora_dynamic_fro09_avg_rank_111_bf16.safetensors", 2741024390ull));
     {   // which [Settings] slot each built-in entry fills
-        static const char* roles[][2] = {{"llm-qwen3-4b", "model"}, {"tts-qwen3-custom", "model"}, {"audio-sa3-medium", "model"}, {"audio-t5gemma", "clip"},
+        static const char* roles[][2] = {{"llm-qwen4-35b", "model"}, {"llm-qwen3-4b", "model"}, {"tts-qwen3-custom", "model"}, {"audio-sa3-medium", "model"}, {"audio-t5gemma", "clip"},
                                          {"image-qwen-vae", "vae"}, {"image-krea2", "model"}, {"image-qwen3vl", "clip"},
                                          {"video-ltx-checkpoint", "model"}, {"video-gemma", "clip"}, {"video-upscaler", "upscaler"}, {"video-lora", "lora"}};
         for (auto& e : c) for (auto& r : roles) if (e.id == r[0]) e.role = r[1];

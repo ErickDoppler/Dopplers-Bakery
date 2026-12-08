@@ -18,6 +18,7 @@ struct Modal {
     virtual void onCreate() = 0;
     virtual void onCommand(int id, int code) { (void)id; (void)code; }
     virtual void onTimer() {}
+    virtual void onNotify(const NMHDR* n) { (void)n; }
     virtual bool onClose() { return true; }     // return false to veto closing
     void close() { done = true; }
 };

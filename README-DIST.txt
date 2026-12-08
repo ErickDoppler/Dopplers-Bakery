@@ -6,7 +6,7 @@ voice tools. Nothing leaves the computer after the models are downloaded.
 Start:    double-click DopplersBakery.exe
           Keep this whole folder together - the .dll files must stay next to the exe.
 
-First launch: a dialog offers to download the models (or "Search in folder" to point at models you already have).
+First launch: a dialog has everything this PC needs ticked; press "Download and set up" once (or "Search in folder" to point at models you already have).
 Models go to   models\      Results go to   output\      (both created next to the exe)
 
 CHAT (first tab)
@@ -22,9 +22,10 @@ CHAT IN THE BROWSER
 
 Needs: Windows 10/11 64-bit, a CPU with AVX2 (2013 or newer). A GPU with up-to-date Vulkan drivers
 (NVIDIA, AMD or Intel) is used automatically; without one it runs on the CPU, much slower.
-Rough VRAM: images 8 GB+, audio 8 GB+, speech 6 GB+, video 12 GB; the chat model is small.
+Rough VRAM: images 8 GB+, audio 8 GB+, speech 6 GB+, video 12 GB.
+Chat model: PCs with 64 GB RAM or more get Qwen4 35B uncensored (39.5 GB, reads pictures and video); others get Qwen3 4B uncensored (2.5 GB).
 The Video tab needs another 42 GB of models (LTX-2.3) and about 80 GB of RAM while it works (128 GB recommended); other tabs' models are freed first.
-On first launch the app offers all models in one list: press "Download selected" and everything is set up by itself.
+Downloads are resumable. On NVIDIA PCs the list includes the CUDA libraries (0.66 GB); restart the app when it asks.
 
 Command line:  DopplersBakery.exe chat --say "make me a picture of a fox"
                DopplersBakery.exe image --prompt "..."    (see: DopplersBakery.exe image --help)
@@ -35,5 +36,5 @@ Krea 2 models are under the Krea 2 license; check it before sharing generated im
 License: free for personal use; enterprise use needs a paid license (US$100 per workstation). See LICENSE.txt.
 
 Images above about 1264 px: the built-in Vulkan backend cannot render them correctly (they are reduced). For larger images open a tab's
-"Model settings" and press "Download CUDA libraries" (NVIDIA GPU, about 0.45 GB), restart, then pick Backend = CUDA on the Image tab.
+"Model settings" and press "Download CUDA libraries" (NVIDIA GPU, about 0.66 GB), restart, then pick Backend = CUDA on the Image tab.
 

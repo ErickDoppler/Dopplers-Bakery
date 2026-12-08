@@ -1,5 +1,6 @@
 ﻿#include "ui/dialogs.h"
 #include <commctrl.h>
+#include "backends/engines.h"
 #include "core/cuda_libs.h"
 #include "core/download.h"
 #include "core/settings.h"
@@ -81,7 +82,7 @@ struct SettingsDlg : Modal {
             y += 56;
         }
         // optional GPU runtime: Vulkan is built in; CUDA allows images above 1264 px
-        uiPlace(uiMake(hwnd, L"STATIC", "GPU: Vulkan is built in (fast, images up to 1264 px). The optional CUDA libraries (about 0.45 GB, downloaded from github.com/ggml-org/llama.cpp) allow larger images.", SS_LEFT), 14, y + 4, W - 28, 34);
+        uiPlace(uiMake(hwnd, L"STATIC", "GPU: Vulkan is built in (fast, images up to 1264 px). The optional CUDA libraries (about 0.66 GB, downloaded from github.com/ggml-org/llama.cpp) allow larger images.", SS_LEFT), 14, y + 4, W - 28, 34);
         cudaBtn = uiMake(hwnd, L"BUTTON", "Download CUDA libraries", BS_PUSHBUTTON | WS_TABSTOP, 301);
         uiPlace(cudaBtn, 14, y + 42, 190, 28);
         cudaStatus = uiMake(hwnd, L"STATIC", "", SS_LEFT | SS_ENDELLIPSIS);
@@ -108,7 +109,7 @@ struct SettingsDlg : Modal {
             else ok = pickFile(hwnd, p, L"Model files\0*.safetensors;*.gguf;*.pth;*.bin;*.ckpt;*.pt\0All files\0*.*\0");
             if (ok) fill(r, p);
         } else if (id == 301) {
-            if (MessageBoxW(hwnd, L"Download the CUDA libraries (about 450 MB) from github.com/ggml-org/llama.cpp and unpack them next to the program?\n\nThey need an NVIDIA GPU with a recent driver. The app has to be restarted afterwards.", L"Download CUDA libraries", MB_YESNO | MB_ICONQUESTION) == IDYES) { CudaInstaller::get().start(); refreshCuda(); }
+            if (MessageBoxW(hwnd, L"Download the CUDA libraries (about 660 MB) from github.com/ggml-org/llama.cpp and unpack them next to the program?\n\nThey need an NVIDIA GPU with a recent driver. The app has to be restarted afterwards.", L"Download CUDA libraries", MB_YESNO | MB_ICONQUESTION) == IDYES) { CudaInstaller::get().start(); refreshCuda(); }
         } else if (id == 300) {
             std::string folder;
             if (!pickFolder(hwnd, folder, L"Select a folder to search (subfolders are included)")) return;
@@ -145,20 +146,31 @@ bool showModelSettings(HWND parent, Kind k) {
 
 // =============================================================== downloads
 namespace {
+// everything missing is pre-ticked, but one chat model is enough: the 35B on PCs with the memory for it, the 4B otherwise
+bool preTick(const CatEntry& e) {
+    if (e.kind != Kind::LLM) return true;
+    const std::string have = Settings::get().resolvedSelection(Kind::LLM, "model");
+    if (!have.empty() && sys::exists(have)) return false;
+    if (e.id != "llm-qwen4-35b" && e.id != "llm-qwen3-4b") return true;
+    return (totalRamMB() >= 60000) == (e.id == "llm-qwen4-35b");
+}
+
 struct DownloadDlg : Modal {
-    bool first = false, any = false, running = false;
+    bool first = false, any = false, running = false, filling = false;
     bool wantCuda = false, cudaActive = false;           // the optional CUDA row: queued after the models, then running
     std::vector<CatEntry> cat;
     HWND list = nullptr, bar = nullptr, status = nullptr, go = nullptr, skip = nullptr, search = nullptr;
     Downloader dl;
 
     void updateTotal() {                                  // "5 files selected, 75 GB to download"
-        if (!status || running) return;
+        if (!status || running || filling) return;
         unsigned long long need = 0; int n = 0;
         for (size_t i = 0; i < cat.size(); i++) if (ListView_GetCheckState(list, (int)i) && cat[i].downloadable()) { need += cat[i].approxBytes; n++; }
+        if (ListView_GetCheckState(list, (int)cat.size()) && !cudaLibsInstalled()) { need += kCudaLibsBytes; n++; }
         uiSetText(status, n ? std::to_string(n) + " selected, " + sys::humanSize(need) + " to download. Untick what you do not need." : "Nothing to download.");
     }
     void refreshRows() {
+        filling = true;
         ListView_DeleteAllItems(list);
         for (size_t i = 0; i < cat.size(); i++) {
             LVITEMW it = {}; it.mask = LVIF_TEXT; it.iItem = (int)i;
@@ -171,18 +183,20 @@ struct DownloadDlg : Modal {
             bool inModels = inst && loc.size() >= sys::modelsDir().size() && _strnicmp(loc.c_str(), sys::modelsDir().c_str(), sys::modelsDir().size()) == 0;
             std::wstring st = inst ? (inModels ? L"installed" : L"found") : (cat[i].downloadable() ? L"missing" : L"manual");
             ListView_SetItemText(list, (int)i, 3, &st[0]);
-            ListView_SetCheckState(list, (int)i, !inst && cat[i].downloadable());
+            ListView_SetCheckState(list, (int)i, !inst && cat[i].downloadable() && preTick(cat[i]));
         }
         {   // last row: the optional CUDA runtime (from github.com/ggml-org/llama.cpp), not a model
             int i = (int)cat.size(); bool inst = cudaLibsInstalled();
             LVITEMW it = {}; it.mask = LVIF_TEXT; it.iItem = i;
-            std::wstring w = L"CUDA libraries (optional, NVIDIA GPU, larger images)"; it.pszText = &w[0];
+            std::wstring w = L"CUDA libraries (NVIDIA GPU: faster, larger images)"; it.pszText = &w[0];
             ListView_InsertItem(list, &it);
             std::wstring k = L"GPU", s = sys::widen(sys::humanSize(kCudaLibsBytes)), st = inst ? L"installed" : L"missing";
             ListView_SetItemText(list, i, 1, &k[0]); ListView_SetItemText(list, i, 2, &s[0]); ListView_SetItemText(list, i, 3, &st[0]);
-            ListView_SetCheckState(list, i, FALSE);
+            ListView_SetCheckState(list, i, !inst && nvidiaGpuPresent());
         }
+        filling = false;
     }
+    void onNotify(const NMHDR* n) override { if (n->hwndFrom == list && n->code == LVN_ITEMCHANGED) updateTotal(); }
     void startCuda() {
         cudaActive = true; wantCuda = false;
         CudaInstaller::get().start();
@@ -198,25 +212,25 @@ struct DownloadDlg : Modal {
         cat = loadCatalog();
         int W = 700;
         uiPlace(uiMake(hwnd, L"STATIC",
-            first ? "Welcome. Pick the models to download into the models folder next to the program. You can skip this and select your own files in each tab's [Settings]."
+            first ? "Welcome. Everything this PC needs is ticked: press \"Download and set up\" once. Or skip this and select your own files in each tab's [Settings]."
                   : "Models available for download. They are saved to the models folder next to the program.", SS_LEFT), 14, 12, W - 28, 36);
         list = uiMake(hwnd, WC_LISTVIEWW, "", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP, 10, WS_EX_CLIENTEDGE);
         ListView_SetExtendedListViewStyle(list, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT);
         const wchar_t* cols[] = {L"Model", L"Tab", L"Size", L"State"}; int cw[] = {300, 150, 90, 100};
         for (int i = 0; i < 4; i++) { LVCOLUMNW c = {}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)cols[i]; c.cx = cw[i]; ListView_InsertColumn(list, i, &c); }
-        uiPlace(list, 14, 54, W - 28, 230);
+        uiPlace(list, 14, 54, W - 28, 292);
         refreshRows();
         status = uiMake(hwnd, L"STATIC", "", SS_LEFT | SS_ENDELLIPSIS);
-        uiPlace(status, 14, 294, W - 28, 18);
+        uiPlace(status, 14, 356, W - 28, 18);
         updateTotal();
         bar = uiMake(hwnd, PROGRESS_CLASSW, "", PBS_SMOOTH);
         SendMessageW(bar, PBM_SETRANGE32, 0, 1000);
-        uiPlace(bar, 14, 316, W - 28, 20);
-        go = uiMake(hwnd, L"BUTTON", "Download selected", BS_DEFPUSHBUTTON | WS_TABSTOP, 1);
+        uiPlace(bar, 14, 378, W - 28, 20);
+        go = uiMake(hwnd, L"BUTTON", first ? "Download and set up" : "Download selected", BS_DEFPUSHBUTTON | WS_TABSTOP, 1);
         skip = uiMake(hwnd, L"BUTTON", first ? "Skip" : "Close", BS_PUSHBUTTON | WS_TABSTOP, 2);
-        uiPlace(go, W - 270, 348, 140, 28); uiPlace(skip, W - 120, 348, 106, 28);
+        uiPlace(go, W - 290, 410, 160, 28); uiPlace(skip, W - 120, 410, 106, 28);
         search = uiMake(hwnd, L"BUTTON", "SEARCH IN FOLDER", BS_PUSHBUTTON | WS_TABSTOP, 3);
-        uiPlace(search, 14, 348, 170, 28);
+        uiPlace(search, 14, 410, 170, 28);
         SetTimer(hwnd, 1, 200, nullptr);
     }
     void onCommand(int id, int) override {
@@ -227,6 +241,7 @@ struct DownloadDlg : Modal {
             if (pick.empty() && !cuda) { uiSetText(status, "Nothing downloadable is checked."); return; }
             {   // enough room on the drive of the models folder? (a half-finished 30 GB download is a bad way to find out)
                 unsigned long long need = 0; for (auto& e : pick) need += e.approxBytes;
+                if (cuda) need += 2 * kCudaLibsBytes;     // the archives and what they unpack to
                 sys::makeDirs(sys::modelsDir());
                 ULARGE_INTEGER freeB = {}, totB = {}, anyB = {};
                 if (GetDiskFreeSpaceExW(sys::widen(sys::modelsDir()).c_str(), &freeB, &totB, &anyB) && freeB.QuadPart < need + (1ull << 30)) {
@@ -287,7 +302,7 @@ struct DownloadDlg : Modal {
 
 bool showDownloadDialog(HWND parent, bool firstLaunch) {
     DownloadDlg d; d.first = firstLaunch;
-    runModal(d, parent, firstLaunch ? "Welcome - download models" : "Download models", 700, 392);
+    runModal(d, parent, firstLaunch ? "Welcome - download models" : "Download models", 700, 454);
     return d.any;
 }
 

@@ -8,6 +8,7 @@
 #include "core/download.h"
 
 bool cudaLibsInstalled();                // ggml-cuda.dll, cudart64_13.dll, cublas64_13.dll, cublasLt64_13.dll next to the exe
+bool nvidiaGpuPresent();                 // an NVIDIA driver with CUDA is installed
 const unsigned long long kCudaLibsBytes = 661635214ull;     // size of the two archives
 
 class CudaInstaller {

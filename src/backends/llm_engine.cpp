@@ -60,8 +60,11 @@ void planOffload(const std::string& path, llama_model_params& mp, unsigned long 
     if (expsAll) {
         const unsigned long long rest = total - expsAll - table;
         unsigned long long budget = freeB > rest + reserve ? freeB - rest - reserve : 0;
-        // BAKERY_LLM_MOE_CACHE=0 (test hook) goes back to a fixed split: whole blocks of experts on the card, no cache
-        const bool useCache = !(getenv("BAKERY_LLM_MOE_CACHE") && atoi(getenv("BAKERY_LLM_MOE_CACHE")) == 0);
+        // The cache is used on CUDA only. Elsewhere: a fixed split, whole blocks of experts on the card. Measured on Vulkan (Qwen4 35B, 12 GB card):
+        // fixed split 25-28 tok/s with or without drafting; cache 34 with drafting but 3 without (and picture replies never draft).
+        // BAKERY_LLM_MOE_CACHE (test hook): 0 = fixed split, anything else = cache
+        const char* hook = getenv("BAKERY_LLM_MOE_CACHE");
+        const bool useCache = hook ? atoi(hook) != 0 : std::string(ggml_backend_dev_name(dev[0])).rfind("CUDA", 0) == 0;
         size_t onGpu = 0; while (!useCache && onGpu < exps.size() && exps[onGpu] <= budget) { budget -= exps[onGpu]; onGpu++; }
         if (useCache) g_cache.cacheDev = dev[0];
         std::string blocks; for (size_t b = onGpu; b < exps.size(); b++) blocks += (blocks.empty() ? "" : "|") + std::to_string(b);

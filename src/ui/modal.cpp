@@ -69,6 +69,9 @@ static LRESULT CALLBACK modalProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_COMMAND:
         if (m) m->onCommand(LOWORD(wp), HIWORD(wp));
         return 0;
+    case WM_NOTIFY:
+        if (m) m->onNotify((const NMHDR*)lp);
+        break;
     case WM_TIMER:
         if (m) m->onTimer();
         return 0;

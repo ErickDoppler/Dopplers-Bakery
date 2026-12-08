@@ -53,6 +53,11 @@ bool cudaLibsInstalled() {
     return true;
 }
 
+bool nvidiaGpuPresent() {
+    wchar_t dir[MAX_PATH]; GetSystemDirectoryW(dir, MAX_PATH);
+    return GetFileAttributesW((std::wstring(dir) + L"\\nvcuda.dll").c_str()) != INVALID_FILE_ATTRIBUTES;     // comes with the driver
+}
+
 CudaInstaller& CudaInstaller::get() { static CudaInstaller c; return c; }
 CudaInstaller::~CudaInstaller() { if (th_.joinable()) { dl_.st.cancel = true; th_.join(); } }
 

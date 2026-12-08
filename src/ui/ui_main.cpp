@@ -13,6 +13,7 @@
 #include "gpu/compute.h"
 #include "ui/chat_view.h"
 #include "web/server.h"
+#include "core/cuda_libs.h"
 #include "core/download.h"
 #include "core/forms.h"
 #include "core/suggest.h"
@@ -1318,7 +1319,7 @@ void refreshAllReady() { for (auto& p : g_pages) refreshReady(p); }
 void firstRun() {
     Settings::get().autoSelect();
     if (!Settings::get().firstRunDone()) {
-        bool missing = false;
+        bool missing = nvidiaGpuPresent() && !cudaLibsInstalled();
         for (auto& e : loadCatalog()) if (e.downloadable() && !catalogInstalled(e)) missing = true;
         if (missing) showDownloadDialog(g_main, true);
         Settings::get().setFirstRunDone(true);
