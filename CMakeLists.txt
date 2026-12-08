@@ -25,3 +25,5 @@ endif()
 target_link_libraries(DopplersBakery PRIVATE ${RUNTIME_LIBS}
   comctl32 msimg32 mfplat mfreadwrite mfuuid winhttp ws2_32 shlwapi windowscodecs ole32 shell32 comdlg32 winmm uuid gdi32 user32 -static-libgcc -static-libstdc++)
 target_compile_definitions(DopplersBakery PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+# the Chat tab: WebView2 header and loader (Microsoft.Web.WebView2, see third_party/webview2/LICENSE.txt)
+target_include_directories(DopplersBakery SYSTEM PRIVATE third_party/webview2/include)

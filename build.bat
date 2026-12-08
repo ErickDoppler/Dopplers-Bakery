@@ -7,4 +7,5 @@ cmake --build build %* || exit /b 1
 if not exist dist mkdir dist
 copy /y build\DopplersBakery.exe dist\ >nul
 xcopy /y /d /q runtime\*.dll dist\ >nul
+copy /y third_party\webview2\x64\WebView2Loader.dll dist\ >nul
 echo built dist\DopplersBakery.exe

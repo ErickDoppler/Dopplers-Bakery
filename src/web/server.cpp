@@ -2,6 +2,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#include <shellapi.h>
 #include <algorithm>
 #include <map>
 #include <random>
@@ -47,9 +48,11 @@ const char* mimeOf(const std::string& path) {
     if (ends(".png")) return "image/png"; if (ends(".jpg") || ends(".jpeg")) return "image/jpeg"; if (ends(".gif")) return "image/gif";
     if (ends(".webp")) return "image/webp"; if (ends(".bmp")) return "image/bmp";
     if (ends(".mp3")) return "audio/mpeg"; if (ends(".wav")) return "audio/wav"; if (ends(".txt")) return "text/plain; charset=utf-8";
+    if (ends(".mp4") || ends(".m4v")) return "video/mp4"; if (ends(".webm")) return "video/webm"; if (ends(".mov")) return "video/quicktime";
+    if (ends(".mkv")) return "video/x-matroska"; if (ends(".avi")) return "video/x-msvideo"; if (ends(".wmv")) return "video/x-ms-wmv";
     return "application/octet-stream";
 }
-bool isImageName(const std::string& p) { std::string m = mimeOf(p); return m.rfind("image/", 0) == 0; }
+bool isAttachName(const std::string& p) { std::string m = mimeOf(p); return m.rfind("image/", 0) == 0 || m.rfind("video/", 0) == 0; }
 
 bool sendAll(SOCKET s, const char* d, size_t n) {
     while (n) { int k = send(s, d, (int)std::min<size_t>(n, 1 << 20), 0); if (k <= 0) return false; d += k; n -= (size_t)k; }
@@ -141,7 +144,7 @@ Json stateJson() {
             std::string rel = relToOutput(f);
             if (rel.empty()) continue;
             Json e = Json::object(); e["url"] = "/file/" + rel; e["name"] = rel.substr(rel.find_last_of('/') + 1);
-            std::string mt = mimeOf(f); e["kind"] = mt.rfind("image/", 0) == 0 ? "image" : mt.rfind("audio/", 0) == 0 ? "audio" : "file";
+            std::string mt = mimeOf(f); e["kind"] = mt.rfind("image/", 0) == 0 ? "image" : mt.rfind("audio/", 0) == 0 ? "audio" : mt.rfind("video/", 0) == 0 ? "video" : "file";
             fl.push(e);
         }
         o["files"] = fl; msgs.push(o);
@@ -215,7 +218,16 @@ void WebServer::handleConnection(unsigned long long sk) {
         if (r.method == "POST" && r.h["x-bakery"] != "1") { reply(s, 403, "text/plain", "forbidden"); break; }
 
         if (r.method == "GET" && r.path == "/") { reply(s, 200, "text/html; charset=utf-8", kWebPage, setCookie); break; }
-        if (r.method == "GET" && r.path == "/api/state") { lastPoll_ = sys::now(); replyJson(s, stateJson()); break; }
+        if (r.method == "GET" && r.path == "/api/state") { lastPoll_ = sys::now(); Json j = stateJson(); j["canOpen"] = !lan_; replyJson(s, j); break; }
+        if (r.method == "POST" && r.path == "/api/open") {                // show a result on this PC; never offered to other devices
+            bool ok; Json b = Json::parse(r.body, &ok);
+            std::string p = ok && !lan_ ? safeOutputPath(b.str("path")) : std::string();
+            const std::string mt = mimeOf(p);
+            if (p.empty() || !sys::exists(p) || (!isAttachName(p) && mt.rfind("audio/", 0) != 0)) { reply(s, 403, "text/plain", "forbidden"); break; }
+            if (b.boolean("folder", false)) ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + sys::widen(p) + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+            else ShellExecuteW(nullptr, L"open", sys::widen(p).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            replyJson(s, Json::object()); break;
+        }
         if (r.method == "GET" && r.path.rfind("/file/", 0) == 0) {
             std::string p = safeOutputPath(r.path.substr(6));
             if (p.empty()) reply(s, 403, "text/plain", "forbidden"); else serveFile(s, r, p);
@@ -223,7 +235,7 @@ void WebServer::handleConnection(unsigned long long sk) {
         }
         if (r.method == "POST" && r.path == "/api/upload") {
             std::string name = safeName(queryParam(r.query, "name"));
-            if (!isImageName(name)) { replyJson(s, Json::object(), 400); break; }
+            if (!isAttachName(name)) { replyJson(s, Json::object(), 400); break; }
             std::string dir = sys::join(outRoot(), "chat");
             sys::makeDirs(dir);
             std::string rel = "chat/web-" + sys::timestamp() + "-" + std::to_string(GetTickCount() % 10000) + "-" + name;
@@ -237,7 +249,7 @@ void WebServer::handleConnection(unsigned long long sk) {
             Json j = Json::object();
             if (!ok) { j["error"] = "bad request"; replyJson(s, j, 400); break; }
             std::vector<std::string> imgs;
-            for (auto& x : b.get("images").a) { std::string p = safeOutputPath(x.asStr()); if (!p.empty() && isImageName(p)) imgs.push_back(p); }
+            for (auto& x : b.get("images").a) { std::string p = safeOutputPath(x.asStr()); if (!p.empty() && isAttachName(p)) imgs.push_back(p); }
             std::string err;
             if (b.has("voice")) ag.settings.voice = b.get("voice").boolean(false);
             if (b.has("speaker")) ag.settings.speaker = b.str("speaker", "Ryan");

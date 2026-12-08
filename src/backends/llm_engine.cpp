@@ -443,6 +443,10 @@ bool runLLM(const Job& job, JobCtl& ctl, std::string& err) {
         if (llama_vocab_is_eog(vocab, t)) return false;
         char piece[256];
         int n = llama_token_to_piece(vocab, t, piece, sizeof piece, 0, false);
+        if (n == 0) {                       // a special token has no text this way. Qwen4's tool tags are special tokens and the chat must see them
+            n = llama_token_to_piece(vocab, t, piece, sizeof piece, 0, true);
+            if (n > 0) { const std::string tag(piece, n); if (tag != "<tool_call>" && tag != "</tool_call>") n = 0; }
+        }
         if (n > 0) out.append(piece, n);
         gen++;
         if (gen >= shown) { shown = gen + 6; rate(); ctl.setText(stripThink(out)); ctl.progress((float)gen / maxNew, std::to_string(gen) + " / " + std::to_string(maxNew) + " tokens"); }

@@ -25,7 +25,29 @@ header span.sub{color:var(--mut);font-weight:400;font-size:13px}
 .media{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .media img{max-width:min(420px,100%);max-height:420px;border-radius:14px;display:block;cursor:zoom-in;box-shadow:var(--shadow)}
 .user .media{justify-content:flex-end}
-.media audio{width:min(380px,100%);height:40px}
+.media video{max-width:min(520px,100%);max-height:420px;border-radius:14px;display:block;box-shadow:var(--shadow)}
+.acts{display:flex;gap:4px;margin-top:4px}
+.acts button{border:0;background:transparent;color:var(--mut);font:13px inherit;padding:3px 7px;border-radius:8px;cursor:pointer}
+.acts button:hover{background:var(--panel);color:var(--fg)}
+.chip video{width:100%;height:100%;object-fit:cover;display:block}
+.md.bubble{white-space:normal}
+.md .p{white-space:pre-wrap;margin:0 0 10px}
+.md>:last-child{margin-bottom:0}
+.md .h{font-weight:600;margin:12px 0 6px}.md .h1{font-size:21px}.md .h2{font-size:19px}.md .h3{font-size:17px}
+.md ul,.md ol{margin:0 0 10px;padding-left:24px}.md li{margin:2px 0}
+.md code{background:var(--panel);border-radius:5px;padding:1px 5px;font:14px Consolas,monospace}
+.md .code{position:relative;margin:0 0 10px}
+.md pre{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0;overflow-x:auto}
+.md pre code{background:none;padding:0;white-space:pre}
+.md .code .copy{position:absolute;top:4px;right:4px;margin:0;background:var(--bg)}
+.md table{border-collapse:collapse;margin:0 0 10px;display:block;overflow-x:auto}
+.md th,.md td{border:1px solid var(--line);padding:4px 10px;text-align:left}
+.md hr{border:0;border-top:1px solid var(--line);margin:12px 0}
+.md a{color:var(--acc)}
+/* inside the app window: no page header, and light like the rest of the window */
+:root.app{--bg:#ffffff;--fg:#1f2328;--mut:#6b7280;--panel:#f4f4f5;--bub:#eaf1ff;--line:#e4e4e7;--acc:#2563eb;--acc2:#1d4ed8;--err:#b42318;--shadow:0 2px 12px rgba(0,0,0,.08)}
+:root.app header{display:none}
+.media audio{width:380px;max-width:100%;height:40px}
 .thinking{display:inline-flex;gap:4px;padding:8px 2px}
 .thinking i{width:7px;height:7px;border-radius:50%;background:var(--mut);animation:b 1.2s infinite ease-in-out}
 .thinking i:nth-child(2){animation-delay:.15s}.thinking i:nth-child(3){animation-delay:.3s}
@@ -72,16 +94,18 @@ textarea{flex:1;resize:none;border:0;outline:0;background:transparent;color:var(
  </div>
 </footer>
 <div id="menu">
- <button id="mUp"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.5l-8.5 8.5a6 6 0 0 1-8.5-8.5L13 3.5a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8.3-8.3"/></svg>Upload a picture&hellip;</button>
+ <button id="mUp"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.5l-8.5 8.5a6 6 0 0 1-8.5-8.5L13 3.5a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8.3-8.3"/></svg>Upload a picture or video&hellip;</button>
  <label><input type="checkbox" id="mVoice">&nbsp; Voice replies <select id="mSpk"><option>Ryan</option><option>Aiden</option><option>Vivian</option><option>Serena</option><option>Uncle_Fu</option><option>Dylan</option><option>Eric</option><option>Ono_Anna</option><option>Sohee</option></select></label>
  <hr><button id="mNew"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>New chat</button>
 </div>
-<input type="file" id="file" accept="image/*" multiple hidden>
+<input type="file" id="file" accept="image/*,video/*,.mkv,.avi,.wmv,.m4v" multiple hidden>
 <div id="big"><img alt=""></div>
 <script>
 const $=id=>document.getElementById(id);
 const H={'X-Bakery':'1'};
-let st=null,attached=[],busy=false,seen=-1,lastSig='';const played=new Set();
+let st=null,attached=[],busy=false,seen=-1,lastSig='',stick=false;const played=new Set();
+const inApp=new URLSearchParams(location.search).has('app');
+if(inApp)document.documentElement.classList.add('app');
 const post=(u,b)=>fetch(u,{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(r=>r.json());
 const COPY_SVG='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
 const OK_SVG='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -89,31 +113,87 @@ async function copyText(t,btn){
  try{await navigator.clipboard.writeText(t)}catch(e){const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy')}catch(_){}a.remove()}
  btn.innerHTML=OK_SVG+' Copied';btn.classList.add('ok');setTimeout(()=>{btn.innerHTML=COPY_SVG;btn.classList.remove('ok')},1500)}
 function el(t,c,txt){const e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e}
+// ---- Markdown, built as DOM nodes only: nothing the model writes is ever read as HTML
+const INLINE=/(`[^`\n]+`)|\*\*(?=\S)([^\n]*?\S)\*\*|\*(?=[^\s*])([^*\n]*?[^\s*])\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()"']+[^\s<>()"'.,;:!?])/g;
+function link(url,label){const a=el('a',null,label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a}
+function inline(to,s){
+ let at=0;const re=new RegExp(INLINE.source,'g');let m;
+ while((m=re.exec(s))){
+  if(m.index>at)to.appendChild(document.createTextNode(s.slice(at,m.index)));
+  if(m[1])to.appendChild(el('code',null,m[1].slice(1,-1)));
+  else if(m[2]!=null){const b=el('strong');inline(b,m[2]);to.appendChild(b)}
+  else if(m[3]!=null){const i=el('em');inline(i,m[3]);to.appendChild(i)}
+  else if(m[4]!=null)to.appendChild(link(m[5],m[4]));
+  else to.appendChild(link(m[6],m[6]));
+  at=re.lastIndex}
+ if(at<s.length)to.appendChild(document.createTextNode(s.slice(at)))}
+const isFence=l=>/^\s*```/.test(l),isHead=l=>/^#{1,6}\s+/.test(l),isRule=l=>/^\s*([-*_])(\s*\1){2,}\s*$/.test(l),
+ isItem=l=>/^\s*([-*•]|\d{1,3}[.)])\s+/.test(l),isTable=(a,b)=>a.includes('|')&&b!=null&&b.includes('-')&&b.includes('|')&&/^[\s|:-]+$/.test(b);
+const cells=l=>l.trim().replace(/^\||\|$/g,'').split('|').map(c=>c.trim());
+function markdown(text){
+ const box=el('div','bubble md'),L=text.replace(/\r/g,'').split('\n');let i=0;
+ while(i<L.length){
+  const l=L[i];
+  if(!l.trim()){i++;continue}
+  if(isFence(l)){const code=[];i++;while(i<L.length&&!isFence(L[i]))code.push(L[i++]);i++;
+   const w=el('div','code'),pre=el('pre'),t=code.join('\n');pre.appendChild(el('code',null,t));w.appendChild(pre);
+   const cb=el('button','copy');cb.title='Copy code';cb.innerHTML=COPY_SVG;cb.onclick=()=>copyText(t,cb);w.appendChild(cb);box.appendChild(w)}
+  else if(isHead(l)){const n=l.indexOf(' ');const h=el('div','h h'+Math.min(n,3));inline(h,l.slice(n).trim());box.appendChild(h);i++}
+  else if(isRule(l)){box.appendChild(el('hr'));i++}
+  else if(isTable(l,L[i+1])){const t=el('table'),row=(line,tag)=>{const tr=el('tr');cells(line).forEach(c=>{const d=el(tag);inline(d,c);tr.appendChild(d)});t.appendChild(tr)};
+   row(l,'th');i+=2;while(i<L.length&&L[i].includes('|'))row(L[i++],'td');box.appendChild(t)}
+  else if(isItem(l)){const num=/^\s*\d/.test(l),list=el(num?'ol':'ul');if(num)list.start=parseInt(l,10);
+   while(i<L.length&&isItem(L[i])&&/^\s*\d/.test(L[i])===num){const li=el('li');inline(li,L[i].replace(/^\s*([-*•]|\d{1,3}[.)])\s+/,''));list.appendChild(li);i++}
+   box.appendChild(list)}
+  else{const p=[l];i++;while(i<L.length&&L[i].trim()&&!isFence(L[i])&&!isHead(L[i])&&!isItem(L[i])&&!isRule(L[i])&&!isTable(L[i],L[i+1]))p.push(L[i++]);
+   const d=el('div','p');p.forEach((line,k)=>{if(k)d.appendChild(document.createTextNode('\n'));inline(d,line)});box.appendChild(d)}
+ }
+ return box}
+// ---- messages
+function toBottom(){const log=$('log');log.scrollTop=log.scrollHeight}
+function nearBottom(){const log=$('log');return log.scrollHeight-log.scrollTop-log.clientHeight<140}
 function media(files){
  if(!files||!files.length)return null;const m=el('div','media');
+ const grown=()=>{if(stick)toBottom()};
  files.forEach(f=>{
-  if(f.kind==='image'){const i=el('img');i.src=f.url;i.loading='lazy';i.onclick=()=>{$('big').firstElementChild.src=f.url;$('big').style.display='grid'};m.appendChild(i)}
+  if(f.kind==='image'){const i=el('img');i.src=f.url;i.onload=grown;i.onclick=()=>{$('big').firstElementChild.src=f.url;$('big').style.display='grid'};m.appendChild(i)}
   else if(f.kind==='audio'){const a=el('audio');a.controls=true;a.preload='metadata';a.src=f.url;a.dataset.auto='1';m.appendChild(a)}
+  else if(f.kind==='video'){const v=el('video');v.controls=true;v.preload='metadata';v.src=f.url;v.onloadedmetadata=grown;m.appendChild(v)}
  });return m}
+// inside the app, results can be opened with their program or shown in their folder
+function actions(files){
+ if(!inApp||!st||!st.canOpen||!files||!files.length)return null;
+ const a=el('div','acts');
+ files.forEach((f,k)=>{const path=f.url.slice(6),n=files.length>1?' '+(k+1):'';
+  [['Open'+n,false],['Show in folder'+n,true]].forEach(([t,folder])=>{const b=el('button',null,t);b.onclick=()=>post('/api/open',{path,folder});a.appendChild(b)})});
+ return a}
+function message(m){
+ if(m.role==='note'||m.role==='info')return el('div','note'+(m.role==='info'?' info':''),m.text);
+ const d=el('div','msg '+m.role);
+ if(m.text)d.appendChild(m.role==='assistant'?markdown(m.text):el('div','bubble',m.text));
+ const md=media(m.files);if(md)d.appendChild(md);
+ if(m.role!=='user'){const a=actions(m.files);if(a)d.appendChild(a)}
+ if(m.text&&m.role==='assistant'){const cb=el('button','copy');cb.title='Copy';cb.innerHTML=COPY_SVG;cb.onclick=()=>copyText(m.text,cb);d.appendChild(cb)}
+ return d}
+// only what changed is rebuilt, so that a playing clip or a text selection survives the next update
+let nodes=[],tail=null;
 function render(s){
  const sig=JSON.stringify([s.messages,s.live,s.busy,s.status]);if(sig===lastSig)return;lastSig=sig;
- const box=$('msgs'),log=$('log');const near=log.scrollHeight-log.scrollTop-log.clientHeight<140;
- box.innerHTML='';
- if(!s.messages.length&&!s.busy){const e=el('div','empty');e.appendChild(el('h2',null,'What shall we make today?'));e.appendChild(el('div',null,'Describe a picture, a song, a sound effect — or attach a picture and say how to change it.'));box.appendChild(e)}
+ const box=$('msgs');stick=nearBottom();
+ if(tail){tail.remove();tail=null}
  s.messages.forEach((m,i)=>{
-  if(m.role==='note'||m.role==='info'){box.appendChild(el('div','note'+(m.role==='info'?' info':''),m.text));return}
-  const d=el('div','msg '+m.role);
-  if(m.text){d.appendChild(el('div','bubble',m.text))}
-  const md=media(m.files);if(md)d.appendChild(md);
-  if(m.text&&m.role==='assistant'){const cb=el('button','copy');cb.title='Copy';cb.innerHTML=COPY_SVG;cb.onclick=()=>copyText(m.text,cb);d.appendChild(cb)}
-  box.appendChild(d);
-  // voice replies play in the browser once, when they first appear
-  if(m.role==='assistant'){d.querySelectorAll('audio[data-auto]').forEach(a=>{const u=a.getAttribute('src');if(!played.has(u)){played.add(u);if(seen>=0&&s.voice)a.play().catch(()=>{})}})}
+  const key=JSON.stringify(m);if(nodes[i]&&nodes[i].key===key)return;
+  const d=message(m);if(nodes[i])nodes[i].el.replaceWith(d);else box.appendChild(d);
+  nodes[i]={key,el:d};
+  // voice replies play once, when they first appear
+  if(m.role==='assistant')d.querySelectorAll('audio[data-auto]').forEach(a=>{const u=a.getAttribute('src');if(!played.has(u)){played.add(u);if(seen>=0&&s.voice)a.play().catch(()=>{})}})
  });
- if(s.busy){const d=el('div','msg assistant');if(s.live)d.appendChild(el('div','bubble',s.live));else{const t=el('div','thinking');t.innerHTML='<i></i><i></i><i></i>';d.appendChild(t)}
-  if(s.status)d.appendChild(el('div','status',s.status));box.appendChild(d)}
+ while(nodes.length>s.messages.length)nodes.pop().el.remove();
+ if(s.busy){tail=el('div','msg assistant');if(s.live)tail.appendChild(markdown(s.live));else{const t=el('div','thinking');t.innerHTML='<i></i><i></i><i></i>';tail.appendChild(t)}
+  if(s.status)tail.appendChild(el('div','status',s.status));box.appendChild(tail)}
+ else if(!s.messages.length){tail=el('div','empty');tail.appendChild(el('h2',null,'What shall we make today?'));tail.appendChild(el('div',null,'Describe a picture, a song, a sound effect — or attach a picture and say how to change it.'));box.appendChild(tail)}
  seen=s.messages.length;
- if(near||s.busy)log.scrollTop=log.scrollHeight;
+ if(stick)toBottom();
 }
 function applyBusy(b){busy=b;const sb=$('send');sb.disabled=false;
  $('sendIcon').innerHTML=b?'<rect x="6" y="6" width="12" height="12" rx="2"/>':'<path d="M12 4l7 8h-4.5v8h-5v-8H5z"/>';sb.title=b?'Stop':'Send'}
@@ -124,8 +204,10 @@ async function poll(){
  setTimeout(poll,busy?400:1200)}
 async function uploadFiles(list){
  for(const f of list){
-  if(!f.type.startsWith('image/'))continue;
-  const chip=el('div','chip up');const im=el('img');im.src=URL.createObjectURL(f);chip.appendChild(im);
+  const video=f.type.startsWith('video/')||/\.(mp4|m4v|mov|webm|mkv|avi|wmv)$/i.test(f.name);
+  if(!f.type.startsWith('image/')&&!video)continue;
+  if(f.size>95*1024*1024){alert(f.name+' is too large to attach (the limit is 95 MB).');continue}
+  const chip=el('div','chip up');const im=el(video?'video':'img');im.src=URL.createObjectURL(f);if(video)im.muted=true;chip.appendChild(im);
   const x=el('button',null,'×');chip.appendChild(x);$('chips').appendChild(chip);
   const rec={chip,path:null};attached.push(rec);
   x.onclick=()=>{attached=attached.filter(a=>a!==rec);chip.remove()};
@@ -139,7 +221,7 @@ async function send(){
  const r=await post('/api/send',{text:t,images:imgs,voice:$('mVoice').checked,speaker:$('mSpk').value});
  if(r.error){alert(r.error);return}
  $('inp').value='';grow();attached=[];$('chips').innerHTML='';lastSig='';
- applyBusy(true);fetch('/api/state',{headers:H}).then(r=>r.json()).then(render)}
+ applyBusy(true);fetch('/api/state',{headers:H}).then(r=>r.json()).then(s=>{render(s);toBottom()})}
 function grow(){const i=$('inp');i.style.height='auto';i.style.height=Math.min(i.scrollHeight,200)+'px'}
 $('inp').addEventListener('input',grow);
 $('inp').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
@@ -160,5 +242,6 @@ $('mVoice').onchange=e=>setVoice(e.target.checked);$('mSpk').onchange=()=>setVoi
 $('voice').onclick=()=>{const v=!$('mVoice').checked;$('mVoice').checked=v;setVoice(v)};
 $('big').onclick=()=>{$('big').style.display='none'};
 function poll_once(){fetch('/api/state',{headers:H}).then(r=>r.json()).then(render)}
+if(inApp){addEventListener('focus',()=>$('inp').focus());$('inp').focus()}
 poll();
 </script></body></html>)HTML";

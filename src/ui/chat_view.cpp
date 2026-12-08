@@ -8,6 +8,7 @@
 #include "chat/agent.h"
 #include "ui/modal.h"
 #include "ui/player.h"
+#include "ui/webview.h"
 #include "util/image_io.h"
 #include "util/sys.h"
 #include "web/server.h"
@@ -47,6 +48,9 @@ POINT g_downPt = {};
 int g_seekIdx = -1;                                   // pill whose bar is being dragged
 int g_copiedIdx = -1, g_hotCopy = -1;           // item whose Copy button shows "Copied" / is under the mouse
 DWORD g_copiedAt = 0;
+// the chat is the app's web page in a WebView2 view; the drawing code below is the fallback for a PC without it
+int g_web = 0;                                         // 0 not tried yet, 1 starting, 2 showing the page, -1 native drawing
+std::string g_webUrl;
 
 std::wstring W(const std::string& s) { return sys::widen(s); }
 std::string fileOf(const std::string& p) { return p.substr(p.find_last_of("\\/") + 1); }
@@ -629,6 +633,15 @@ LRESULT CALLBACK editProc(HWND h, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_
 }
 
 LRESULT CALLBACK viewProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    if (g_web > 0) {                                   // the page covers the whole window
+        switch (m) {
+        case WM_ERASEBKGND: return 1;
+        case WM_PAINT: { PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); FillRect(dc, &ps.rcPaint, (HBRUSH)GetStockObject(WHITE_BRUSH)); EndPaint(h, &ps); return 0; }
+        case WM_SIZE: webViewFit(); return 0;
+        case WM_SETFOCUS: webViewFocus(); return 0;
+        }
+        return DefWindowProcW(h, m, wp, lp);
+    }
     switch (m) {
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: {
@@ -737,6 +750,22 @@ LRESULT CALLBACK viewProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
 }
 
 HFONT mkFont(int h, int weight) { return CreateFontW(h, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI"); }
+
+std::string pageUrl() {                                // changes when sharing on the network is switched on or off
+    const std::string u = WebServer::get().url();
+    return u + (u.find('?') == std::string::npos ? "?app=1" : "&app=1");
+}
+void startWeb() {
+    if (g_web != 0) return;
+    if (!WebServer::get().running()) { g_web = -1; return; }
+    g_web = 1; g_webUrl = pageUrl();
+    ShowWindow(g_edit, SW_HIDE); ShowScrollBar(g_view, SB_VERT, FALSE);
+    webViewStart(g_view, W(g_webUrl), W(sys::join(sys::exeDir(), "webview")), [](bool ok) {
+        if (ok) { g_web = 2; return; }
+        g_web = -1;
+        ShowWindow(g_edit, SW_SHOW); g_sig.clear(); layoutAll(true); InvalidateRect(g_view, nullptr, TRUE);
+    });
+}
 }  // namespace
 
 // ------------------------------------------------------------------ public API
@@ -758,12 +787,21 @@ HWND chatViewCreate(HWND parent) {
 
 void chatViewShow(bool on) {
     ShowWindow(g_view, on ? SW_SHOW : SW_HIDE);
-    if (on) { layoutAll(true); SetFocus(g_edit); }
+    if (on) startWeb();
+    if (g_web > 0) { webViewVisible(on); if (on) webViewFocus(); }
+    else if (on) { layoutAll(true); SetFocus(g_edit); }
 }
 
-void chatViewStopSound() { stopSound(); }
+void chatViewMoved() { if (g_web > 0) webViewMoved(); }
+void chatViewClose() { webViewClose(); }
+
+void chatViewStopSound() {
+    stopSound();
+    if (g_web == 2) webViewRun(L"document.querySelectorAll('audio,video').forEach(a=>a.pause())");
+}
 
 void chatViewAddFile(const std::string& path) {
+    if (g_web > 0) return;                              // the page takes its own drops and pastes
     if (!isImg(path) && !isVid(path)) { MessageBoxW(g_view, L"Only pictures (png, jpg, bmp, gif, tif, webp) and videos (mp4) can be attached.", L"Chat", MB_OK | MB_ICONINFORMATION); return; }
     std::string root = sys::outputDir(), p = path;
     std::string use = path;
@@ -783,6 +821,10 @@ void chatViewTick() {
     ag.poll();
     std::string snd = ag.takeSpeechToPlay();
     if (!snd.empty() && ag.settings.voice && !WebServer::get().clientActive()) playSound(snd);      // the browser plays it when one is open
+    if (g_web > 0) {
+        if (WebServer::get().running() && pageUrl() != g_webUrl) { g_webUrl = pageUrl(); webViewNavigate(W(g_webUrl)); }
+        return;
+    }
     if (Player::get().loaded()) InvalidateRect(g_view, nullptr, FALSE);        // playing position of the pills
     if (g_copiedIdx >= 0 && GetTickCount() - g_copiedAt > 1600) { g_copiedIdx = -1; InvalidateRect(g_view, nullptr, FALSE); }
     g_busy = ag.busy(); g_status = g_busy ? ag.status() : ""; g_live = ag.live();

@@ -18,9 +18,9 @@ A native C++ app (ggml / llama.cpp), no Python, no ComfyUI, no cloud. Talk to th
 > without a GPU it runs on the CPU, much more slowly.
 
 ## Features
-- **Chat** (first tab): ChatGPT-style. Ask for *"a lighthouse at sunset"*, *"20 seconds of calm piano"*, *"a door creaking"*; the assistant calls the image / audio / speech tools and answers (optionally out loud). Text, including error messages, can be selected and copied; every reply has a **Copy** button.
+- **Chat** (first tab): ChatGPT-style. Ask for *"a lighthouse at sunset"*, *"20 seconds of calm piano"*, *"a door creaking"*; the assistant calls the image / audio / speech tools and answers (optionally out loud). Replies are formatted (headings, lists, tables, code blocks), and pictures, audio and video play in the chat, with *Open* and *Show in folder* under the results. Text, including error messages, can be selected and copied; every reply has a **Copy** button. The tab shows the app's own web page through the Microsoft Edge WebView2 Runtime (part of Windows 11 and of Windows 10 with Edge); without it a simpler built-in view is used.
 - **Audio in chat has no length limit of its own**: say "2 minutes" or "45 seconds" and you get exactly that (up to the model's 380 s, with a note if more is asked); if you give no length the app picks a random one: songs 90-320 s, one-shots 4-30 s, sound effects 1-10 s.
-- **Pictures in chat**: attach with the **+** button, drag & drop, or Ctrl+V; then say how to change it (image-to-image).
+- **Pictures and videos in chat**: attach with the **+** button, drag & drop, or Ctrl+V; then ask about them (Qwen4 reads both) or say how to change a picture (image-to-image).
 - **Chat in the browser**: the same chat on `http://127.0.0.1:8787` (menu *Web*), images and sound play in the page. *Share on the local network* is opt-in and protected by a secret key in the link.
 - **Tabs**: LLM (Qwen), TTS (Qwen3-TTS, incl. voice cloning with the Base model), Image (Krea 2, image-to-image), Audio (Stable Audio 3, MP3/WAV), **Video** (LTX-2.3: video and sound together, saved as an MP4; optional start image; 8 + 3 steps with the distilled LoRA and a x2 upscaler).
 - Job **queue** with columns `#` | `Tab` | `Progress` (percent, then Done / Failed) | `Speed / size / length` (tokens per second, image size or audio length) | `Time` | `Actions`: small buttons in every row to **stop** the running job, **delete** the job from the list (stopping it first; its result files stay) and **run it again** with the same settings. A stopped job shows *Stopping...* until its current step is finished. Click a job to see its prompt and details. The title counts the jobs (running / waiting / done), click a column header to sort, the list keeps its scroll position and follows the running job. Pause, cancel, reorder; hide the panel, drag its edge to resize it, resize its columns.
@@ -90,7 +90,7 @@ DopplersBakery.exe models list | scan | download <id>
 `<tab> --help` lists every setting. The environment variable `BAKERY_BACKEND=cpu|vulkan|cuda` forces a backend.
 
 ## Build from source
-Needs the toolchain in `c:\workenv` (w64devkit, cmake, ninja) and the prebuilt llama.cpp release **b13059** DLLs in `runtime\` (the same commit as the headers in `third_party\llama.cpp`).
+Needs the toolchain in `c:\workenv` (w64devkit, cmake, ninja) and the prebuilt llama.cpp release **b13059** DLLs in `runtime\` (the same commit as the headers in `third_party\llama.cpp`). The WebView2 header and loader for the Chat tab are in `third_party\webview2`.
 `build.bat` builds into `dist\`; `package.bat` assembles `release\DopplersBakery\` (Vulkan + CPU runtime, no CUDA). More in `docs\`.
 
 ## How it works

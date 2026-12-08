@@ -10,6 +10,7 @@ First launch: a dialog has everything this PC needs ticked; press "Download and 
 Models go to   models\      Results go to   output\      (both created next to the exe)
 
 CHAT (first tab)
+  Shown with the Microsoft Edge WebView2 Runtime (part of Windows 11 and of Windows 10 with Edge); without it a simpler view is used.
   Type what you want: "make a picture of a lighthouse at sunset", "20 seconds of calm piano", "a door creaking".
   + button      upload a picture, paste one, turn voice replies on and pick the voice, start a new chat
   Pictures      drag a picture into the window, press Ctrl+V on a copied picture, or use +. Then say how to change it.

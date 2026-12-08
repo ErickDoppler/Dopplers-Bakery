@@ -1383,6 +1383,7 @@ LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_FIRSTRUN: firstRun(); return 0;
+    case WM_MOVE: chatViewMoved(); break;
     case WM_DROPFILES: {
         HDROP hd = (HDROP)wp;
         UINT n = DragQueryFileW(hd, 0xFFFFFFFF, nullptr, 0);
@@ -1473,7 +1474,7 @@ LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         stopPlayback();
         DestroyWindow(h);
         return 0;
-    case WM_DESTROY: PostQuitMessage(0); return 0;
+    case WM_DESTROY: chatViewClose(); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, m, wp, lp);
 }
