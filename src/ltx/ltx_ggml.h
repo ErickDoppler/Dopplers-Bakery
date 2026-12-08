@@ -159,7 +159,7 @@ inline TT conv3(ggml_context* c, const ConvW& cw, TT x, int padF, int padB, bool
             static const bool allowDirect = getenv("LTX_NO_DIRECT") == nullptr;
             const bool direct = allowDirect && !convF32();
             TT y = direct ? ggml_conv_2d_direct(c, cw.w[dt], s, 1, 1, 1, 1, 1, 1) : ggml_conv_2d(c, cw.w[dt], s, 1, 1, 1, 1, 1, 1);
-            if (!direct && convF32()) { TT mn = y; for (int k = 0; k < 8 && mn && mn->op != GGML_OP_MUL_MAT; k++) mn = mn->src[0]; if (mn && mn->op == GGML_OP_MUL_MAT) ggml_mul_mat_set_prec(mn, GGML_PREC_F32); }
+            if (!direct && convF32()) { TT mn = y; for (int k = 0; k < 8 && mn && mn->op != GGML_OP_MUL_MAT; k++) mn = mn->src[0]; if (mn && mn->op == GGML_OP_MUL_MAT) { ggml_prec_set_acc(mn, GGML_PREC_F32); ggml_prec_set_src(mn, GGML_PREC_F32, 0); ggml_prec_set_src(mn, GGML_PREC_F32, 1); } }
             part = part ? ggml_add(c, part, y) : y;
         }
         acc = acc ? ggml_concat(c, acc, part, 3) : part;

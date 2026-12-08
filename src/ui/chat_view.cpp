@@ -447,6 +447,7 @@ void paint(HDC wdc, const RECT& cr) {
         const Thumb& t = thumbOf(g_attached[i], 360);
         int sw = t.w && t.h ? std::min(t.w, t.h) : 1;
         drawThumb(dc, t, x, y, kChip, kChip, t.w ? (t.w - sw) / 2 : 0, t.h ? (t.h - sw) / 2 : 0, sw, sw, 10);
+        if (isVid(g_attached[i])) { RECT vr = {x, y, x + kChip, y + kChip}; SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(150, 150, 160)); DrawTextW(dc, L"VIDEO", -1, &vr, DT_CENTER | DT_VCENTER | DT_SINGLELINE); }
         RECT xr = {x + kChip - 20, y + 2, x + kChip - 2, y + 20};
         fillCircle(dc, xr, RGB(40, 42, 48));
         HPEN p = CreatePen(PS_SOLID, 2, RGB(255, 255, 255)); HGDIOBJ o = SelectObject(dc, p);
@@ -485,7 +486,7 @@ void doSend() {
 
 void pickPicture() {
     std::string p;
-    if (pickFile(g_view, p, L"Pictures\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.webp\0All files\0*.*\0")) chatViewAddFile(p);
+    if (pickFile(g_view, p, L"Pictures and videos\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.webp;*.mp4\0All files\0*.*\0")) chatViewAddFile(p);
 }
 void pasteClipboardPicture(bool& handled) {
     std::string path, err;
@@ -763,7 +764,7 @@ void chatViewShow(bool on) {
 void chatViewStopSound() { stopSound(); }
 
 void chatViewAddFile(const std::string& path) {
-    if (!isImg(path)) { MessageBoxW(g_view, L"Only picture files can be attached (png, jpg, bmp, gif, tif, webp).", L"Chat", MB_OK | MB_ICONINFORMATION); return; }
+    if (!isImg(path) && !isVid(path)) { MessageBoxW(g_view, L"Only pictures (png, jpg, bmp, gif, tif, webp) and videos (mp4) can be attached.", L"Chat", MB_OK | MB_ICONINFORMATION); return; }
     std::string root = sys::outputDir(), p = path;
     std::string use = path;
     if (_strnicmp(p.c_str(), root.c_str(), root.size()) != 0) {              // keep a copy inside output\ so the history keeps working

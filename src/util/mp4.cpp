@@ -116,6 +116,42 @@ bool readMp4Frame(const std::string& path, int frameIndex, std::vector<uint8_t>&
     }
 }
 
+bool readMp4Sampled(const std::string& path, int count, int maxSide, std::vector<std::vector<uint8_t>>& frames, std::vector<double>& times, int& W, int& H, double& seconds, std::string& err) {
+    Mf mf; if (!mf.mf) { err = "Media Foundation is not available"; return false; }
+    Rel<IMFAttributes> at; MFCreateAttributes(&at, 1); at->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+    Rel<IMFSourceReader> rd; HRESULT h = MFCreateSourceReaderFromURL(sys::widen(path).c_str(), at.p, &rd);
+    if (FAILED(h)) { err = hr("opening the video", h); return false; }
+    Rel<IMFMediaType> want; MFCreateMediaType(&want); want->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video); want->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
+    h = rd->SetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, want.p); if (FAILED(h)) { err = hr("decoder output type", h); return false; }
+    rd->SetStreamSelection((DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, FALSE);
+    Rel<IMFMediaType> cur; rd->GetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, &cur);
+    UINT32 w = 0, hh = 0; MFGetAttributeSize(cur.p, MF_MT_FRAME_SIZE, &w, &hh); if (!w || !hh) { err = "the video has no picture size"; return false; }
+    const LONG stride = (LONG)MFGetAttributeUINT32(cur.p, MF_MT_DEFAULT_STRIDE, (UINT32)(w * 4)); const bool bottomUp = stride < 0;
+    PROPVARIANT pv; PropVariantInit(&pv); seconds = 0;
+    if (SUCCEEDED(rd->GetPresentationAttribute((DWORD)MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &pv))) { seconds = (double)pv.uhVal.QuadPart / 1e7; PropVariantClear(&pv); }
+    const double sc = std::min(1.0, (double)maxSide / (double)std::max(w, hh));
+    W = std::max(32, (int)(w * sc) / 2 * 2); H = std::max(32, (int)(hh * sc) / 2 * 2);
+    frames.clear(); times.clear();
+    while ((int)frames.size() < count) {
+        DWORD idx = 0, flags = 0; LONGLONG ts = 0; Rel<IMFSample> smp;
+        h = rd->ReadSample((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &idx, &flags, &ts, &smp);
+        if (FAILED(h)) { err = hr("reading the video", h); return false; }
+        if (flags & MF_SOURCE_READERF_ENDOFSTREAM) break;
+        if (!smp || (double)ts / 1e7 + 1e-3 < seconds * (double)frames.size() / count) continue;
+        Rel<IMFMediaBuffer> buf; smp->ConvertToContiguousBuffer(&buf); BYTE* p = nullptr; DWORD len = 0; buf->Lock(&p, nullptr, &len);
+        std::vector<uint8_t> rgb((size_t)W * H * 3);
+        for (int y = 0; y < H; y++) {
+            const int sy = (int)((long long)y * hh / H);
+            const BYTE* row = p + (size_t)(bottomUp ? (int)hh - 1 - sy : sy) * w * 4;
+            for (int x = 0; x < W; x++) { const BYTE* s = row + (size_t)((long long)x * w / W) * 4; uint8_t* d = &rgb[((size_t)y * W + x) * 3]; d[0] = s[2]; d[1] = s[1]; d[2] = s[0]; }
+        }
+        buf->Unlock();
+        frames.push_back(std::move(rgb)); times.push_back((double)ts / 1e7);
+    }
+    if (frames.empty()) { err = "the video has no frames"; return false; }
+    if (frames.size() % 2) { frames.push_back(frames.back()); times.push_back(times.back()); }       // the model reads frames in pairs
+    return true;
+}
 bool readMp4All(const std::string& path, std::vector<std::vector<uint8_t>>& frames, int& W, int& H, double& fps, std::vector<float>& audio, std::string& err) {
     Mf mf; if (!mf.mf) { err = "Media Foundation is not available"; return false; }
     Rel<IMFAttributes> at; MFCreateAttributes(&at, 1); at->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);

@@ -38,6 +38,9 @@ static bool headerHasAll(const std::string& full, const std::vector<std::string>
 }
 // true when the file can fill the role (roles without a check accept everything)
 static bool roleAccepts(Kind k, const std::string& role, const std::string& full) {
+    // a vision file (mmproj-*) or a drafting head (mtp-*) belongs to the model next to it and is picked up by itself: never offered as a model
+    const std::string leaf = lower(full.substr(full.find_last_of("\\/") + 1));
+    if (endsWith(leaf, ".gguf") && (leaf.rfind("mmproj", 0) == 0 || leaf.rfind("mtp-", 0) == 0)) return false;
     if (!endsWith(lower(full), ".safetensors")) return true;
     if (k == Kind::Image && role == "model") return headerHasAll(full, {"blocks.0.mod.lin\"", "txtfusion.projector.weight\""});
     if (k == Kind::Image && role == "clip") return headerHasAll(full, {"\"model.embed_tokens.weight\"", "\"model.layers.0."});

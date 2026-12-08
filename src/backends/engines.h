@@ -1,8 +1,9 @@
-﻿#pragma once
+#pragma once
 #include <string>
 #include "core/queue.h"
 
 bool runLLM(const Job& job, JobCtl& ctl, std::string& err);
+bool llmCanSee(const std::string& model);                            // llm_engine.cpp: is there a vision file (mmproj) next to this model?
 void releaseLLM();                                                  // llm_engine.cpp: free the cached chat model     // llm_engine.cpp   (llama.cpp / ggml)
 bool runTTS(const Job& job, JobCtl& ctl, std::string& err);     // pending_engines.cpp (Qwen3-TTS port)
 bool runImage(const Job& job, JobCtl& ctl, std::string& err);   // pending_engines.cpp (Krea2 port)

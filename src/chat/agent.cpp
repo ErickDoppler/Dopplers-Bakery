@@ -1,4 +1,5 @@
 #include "chat/agent.h"
+#include "backends/engines.h"
 #include <algorithm>
 #include <random>
 #include <cmath>
@@ -139,14 +140,23 @@ bool ChatAgent::send(const std::string& userText, const std::vector<std::string>
     std::lock_guard<std::mutex> g(m_);
     if (state_ != State::Idle) { err = "The assistant is still working."; return false; }
     std::string t = trim(userText);
-    if (t.empty() && !images.empty()) t = "(I attached a picture.)";
+    t.erase(std::remove_if(t.begin(), t.end(), [](char c) { return c == '\x02' || c == '\x03'; }), t.end());       // those two mark media files for the model
+    if (t.empty() && !images.empty()) t = "(I attached a file.)";
     if (t.empty()) { err = "Message is empty."; return false; }
     std::string shownText = t;
     lastUser_ = t;
     if (!images.empty()) {
-        t += "\n[Attached pictures:";
-        for (auto& f : images) t += " " + registerImage(f) + " (" + f.substr(f.find_last_of("\\/") + 1) + ")";
-        t += ". You cannot see them, but generate_image can edit one with its image argument and generate_video can start a video from one.]";
+        const bool sees = llmCanSee(Settings::get().resolvedSelection(Kind::LLM, "model"));
+        std::string names, tags;
+        for (auto& f : images) {
+            const std::string name = f.substr(f.find_last_of("\\/") + 1);
+            std::string e = f.size() > 4 ? f.substr(f.size() - 4) : ""; for (auto& c : e) c = (char)tolower((unsigned char)c);
+            const bool video = e == ".mp4" || e == ".mov" || e == ".avi" || e == ".wmv" || e == ".mkv" || e == ".m4v" || e == "webm";
+            names += " " + (video ? "video" : registerImage(f)) + " (" + name + ")";
+            if (sees) tags += std::string("\n\x02") + f + "\x03";
+        }
+        t += tags + "\n[Attached:" + names + (sees ? ". You can see them: answer questions about what is in them. generate_image can edit a picture with its image argument and generate_video can start a video from one.]"
+                                                   : ". You cannot see them, but generate_image can edit a picture with its image argument and generate_video can start a video from one.]");
     }
     if (Settings::get().resolvedSelection(Kind::LLM, "model").empty()) { err = "Chat needs a language model: pick a GGUF on the LLM tab (Model settings) or let the first-launch dialog download one."; return false; }
     transcript_.push_back({"user", shownText, images});

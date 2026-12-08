@@ -88,7 +88,7 @@ DopplersBakery.exe models list | scan | download <id>
 `<tab> --help` lists every setting. The environment variable `BAKERY_BACKEND=cpu|vulkan|cuda` forces a backend.
 
 ## Build from source
-Needs the toolchain in `c:\workenv` (w64devkit, cmake, ninja) and the prebuilt llama.cpp release **b12282** DLLs in `runtime\` (the same commit as the headers in `third_party\llama.cpp`).
+Needs the toolchain in `c:\workenv` (w64devkit, cmake, ninja) and the prebuilt llama.cpp release **b13059** DLLs in `runtime\` (the same commit as the headers in `third_party\llama.cpp`).
 `build.bat` builds into `dist\`; `package.bat` assembles `release\DopplersBakery\` (Vulkan + CPU runtime, no CUDA). More in `docs\`.
 
 ## How it works

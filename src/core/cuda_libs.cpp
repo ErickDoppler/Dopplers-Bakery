@@ -4,7 +4,7 @@
 #include "util/sys.h"
 
 namespace {
-const char* kTag = "b12282";
+const char* kTag = "b13059";
 const char* kWanted[] = {"cudart64_13.dll", "cublas64_13.dll", "cublasLt64_13.dll"};
 
 std::string lowerS(std::string s) { for (auto& c : s) c = (char)tolower((unsigned char)c); return s; }
@@ -77,7 +77,7 @@ void CudaInstaller::start() {
     phase_ = 1;
     const std::string base = std::string("https://github.com/ggml-org/llama.cpp/releases/download/") + kTag + "/";
     CatEntry e; e.id = "cuda-libs"; e.label = "CUDA libraries";
-    e.files.push_back({base + "llama-" + kTag + "-bin-win-cuda-13.5-x64.zip", "@exe/cuda_download/llama-cuda.zip", 171031017ull});
+    e.files.push_back({base + "llama-" + kTag + "-bin-win-cuda-13.5-x64.zip", "@exe/cuda_download/llama-cuda.zip", 235321015ull});
     e.files.push_back({base + "cudart-llama-bin-win-cuda-13.5-x64.zip", "@exe/cuda_download/cudart.zip", 426314199ull});
     dl_.start({e});
     th_ = std::thread([this] {

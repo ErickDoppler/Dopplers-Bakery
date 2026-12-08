@@ -48,7 +48,7 @@ CPU first (12.5 GB fp8 -> ~13 GB Q8_0; 720x720 = 2025 image tokens, ~26 TFLOP/st
 CUDA needs prebuilt ggml-cuda DLLs because gcc cannot drive nvcc.
 
 ## GPU backend (done)
-The exe links the official llama.cpp release build b12282 (same commit as third_party/llama.cpp headers): `llama.dll`, `ggml.dll`,
+The exe links the official llama.cpp release build b13059 (same commit as third_party/llama.cpp headers): `llama.dll`, `ggml.dll`,
 `ggml-base.dll`, `ggml-cpu-*.dll` (picked per CPU), and optional `ggml-cuda.dll` (+ cudart/cublas 13.5) or `ggml-vulkan.dll`.
 They are kept in `runtime/` (git-ignored, ~750 MB) and copied next to the exe by `build.bat`. `src/gpu/compute.cpp` picks CUDA > Vulkan > CPU
 (`BAKERY_BACKEND=cpu|cuda|vulkan` overrides) and uses the ggml scheduler with weights in pinned host memory, so the 13 GB DiT streams to a 12 GB card.
