@@ -1324,7 +1324,7 @@ void firstRun() {
         if (missing) showDownloadDialog(g_main, true);
         Settings::get().setFirstRunDone(true);
         Settings::get().autoSelect();
-    }
+    } else if (staleCudaLibSetAside() && nvidiaGpuPresent()) showDownloadDialog(g_main, false, true);
     refreshAllReady();
     if (!g_recovered.empty()) {                                   // the previous run ended inside a GPU job: explain and what changed
         std::string what = g_recovered; g_recovered.clear();

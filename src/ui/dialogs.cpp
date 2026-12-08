@@ -156,7 +156,7 @@ bool preTick(const CatEntry& e) {
 }
 
 struct DownloadDlg : Modal {
-    bool first = false, any = false, running = false, filling = false;
+    bool first = false, cudaOnly = false, any = false, running = false, filling = false;
     bool wantCuda = false, cudaActive = false;           // the optional CUDA row: queued after the models, then running
     std::vector<CatEntry> cat;
     HWND list = nullptr, bar = nullptr, status = nullptr, go = nullptr, skip = nullptr, search = nullptr;
@@ -183,7 +183,7 @@ struct DownloadDlg : Modal {
             bool inModels = inst && loc.size() >= sys::modelsDir().size() && _strnicmp(loc.c_str(), sys::modelsDir().c_str(), sys::modelsDir().size()) == 0;
             std::wstring st = inst ? (inModels ? L"installed" : L"found") : (cat[i].downloadable() ? L"missing" : L"manual");
             ListView_SetItemText(list, (int)i, 3, &st[0]);
-            ListView_SetCheckState(list, (int)i, !inst && cat[i].downloadable() && preTick(cat[i]));
+            ListView_SetCheckState(list, (int)i, !inst && !cudaOnly && cat[i].downloadable() && preTick(cat[i]));
         }
         {   // last row: the optional CUDA runtime (from github.com/ggml-org/llama.cpp), not a model
             int i = (int)cat.size(); bool inst = cudaLibsInstalled();
@@ -212,6 +212,7 @@ struct DownloadDlg : Modal {
         cat = loadCatalog();
         int W = 700;
         uiPlace(uiMake(hwnd, L"STATIC",
+            cudaOnly ? "The CUDA libraries belong to an older version of the app. Press \"Download selected\" to get the matching ones." :
             first ? "Welcome. Everything this PC needs is ticked: press \"Download and set up\" once. Or skip this and select your own files in each tab's [Settings]."
                   : "Models available for download. They are saved to the models folder next to the program.", SS_LEFT), 14, 12, W - 28, 36);
         list = uiMake(hwnd, WC_LISTVIEWW, "", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP, 10, WS_EX_CLIENTEDGE);
@@ -300,8 +301,8 @@ struct DownloadDlg : Modal {
 };
 }  // namespace
 
-bool showDownloadDialog(HWND parent, bool firstLaunch) {
-    DownloadDlg d; d.first = firstLaunch;
+bool showDownloadDialog(HWND parent, bool firstLaunch, bool cudaOnly) {
+    DownloadDlg d; d.first = firstLaunch; d.cudaOnly = cudaOnly;
     runModal(d, parent, firstLaunch ? "Welcome - download models" : "Download models", 700, 454);
     return d.any;
 }

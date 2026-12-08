@@ -53,6 +53,16 @@ bool cudaLibsInstalled() {
     return true;
 }
 
+// ggml-cuda.dll has to be the one of the same llama.cpp build as the other DLLs. Copying a new version over an old folder leaves the old one behind.
+bool staleCudaLibSetAside() {
+    static const bool stale = [] {
+        const std::string dll = sys::join(sys::exeDir(), "ggml-cuda.dll");
+        if (!sys::exists(dll) || sys::fileSize(dll) == 226143232ull) return false;      // its size in the kTag release
+        return MoveFileExW(sys::widen(dll).c_str(), sys::widen(dll + ".old").c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+    }();
+    return stale;
+}
+
 bool nvidiaGpuPresent() {
     wchar_t dir[MAX_PATH]; GetSystemDirectoryW(dir, MAX_PATH);
     return GetFileAttributesW((std::wstring(dir) + L"\\nvcuda.dll").c_str()) != INVALID_FILE_ATTRIBUTES;     // comes with the driver

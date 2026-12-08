@@ -3,6 +3,7 @@
 #include <cstring>
 #include <mutex>
 #include <thread>
+#include "core/cuda_libs.h"
 #include "util/crashlog.h"
 #include "util/sys.h"
 
@@ -16,6 +17,7 @@ static bool isGpuType(enum ggml_backend_dev_type t) { return t == GGML_BACKEND_D
 void Compute::probe() {
     static std::once_flag once;
     std::call_once(once, [] {
+        if (staleCudaLibSetAside()) logLine("ggml-cuda.dll is from an older version: set aside, download the CUDA libraries again");
         ggml_backend_load_all_from_path(sys::exeDir().c_str());
         bool discrete = false, integrated = false;
         for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
