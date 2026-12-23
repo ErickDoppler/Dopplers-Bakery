@@ -24,6 +24,7 @@
 #include "ui/dialogs.h"
 #include "ui/modal.h"
 #include "ui/player.h"
+#include "core/likes.h"
 #include "util/image_io.h"
 #include "util/crashlog.h"
 #include "util/sys.h"
@@ -31,7 +32,7 @@
 namespace {
 
 enum {
-    IDC_CREATE = 1001, IDC_SETTINGS, IDC_OUTLIST, IDC_PREVIEW, IDC_COPY, IDC_DELETE, IDC_PL_PREV, IDC_PL_PLAY, IDC_PL_STOP, IDC_PL_NEXT, IDC_PL_TRK, IDC_EXTEND, IDC_IMPROVE, IDC_EXTCLIP,
+    IDC_CREATE = 1001, IDC_SETTINGS, IDC_OUTLIST, IDC_PREVIEW, IDC_COPY, IDC_DELETE, IDC_PL_PREV, IDC_PL_PLAY, IDC_PL_STOP, IDC_PL_NEXT, IDC_PL_TRK, IDC_EXTEND, IDC_IMPROVE, IDC_EXTCLIP, IDC_PRUNE,
     IDC_FIELD0 = 2000, IDC_BROWSE0 = 2500,
     IDC_QLIST = 3001, IDC_QUP, IDC_QDOWN, IDC_QREMOVE, IDC_QPAUSE, IDC_QCANCEL, IDC_QCLEAR, IDC_QDETAILS, IDC_QPROG, IDC_QSTAT, IDC_QTOGGLE, IDC_QDETAIL,
 
@@ -47,12 +48,13 @@ struct FieldCtl {
     int ext = 0;                                   // value above the trackbar range (Audio length set with Extend...), 0 = none
 };
 struct OutItem { int jobId; std::string path, text, when, name; unsigned long long mtime = 0, size = 0; };
+constexpr int kLikeCol = 4, kLikeW = 74;             // the LIKE column of the results list
 
 struct Page {
     Kind kind;
     HWND hwnd = nullptr, form = nullptr, warn = nullptr, bCreate = nullptr, bSettings = nullptr;
     int actY = 0;                        // logical y of the Create row inside the scrolling form
-    HWND list = nullptr, bPreview = nullptr, bCopy = nullptr, bDelete = nullptr;
+    HWND list = nullptr, bPreview = nullptr, bCopy = nullptr, bDelete = nullptr, bPrune = nullptr;
     std::vector<FieldCtl> fc;
     int contentH = 0, scroll = 0;
     bool ready = true;
@@ -359,13 +361,14 @@ void layoutPage(Page& p) {
     int y = top + formH + 10;
     y += actH;
     uiPlace(p.list, 8, y, W - 16, outH);
-    ListView_SetColumnWidth(p.list, 1, std::max(120, W - 16 - (80 + 130 + 80) - 22));
+    ListView_SetColumnWidth(p.list, 1, std::max(120, W - 16 - (80 + 130 + 80 + kLikeW) - 22));
     y += outH + 4;
     int bw = pagePlays(p) ? 150 : 96;
     uiPlace(p.bPreview, 8, y, bw, 26);
     uiPlace(p.bCopy, 8 + bw + 6, y, bw, 26);
     uiPlace(p.bDelete, 8 + 2 * (bw + 6), y, bw, 26);
     if (p.bExtClip) uiPlace(p.bExtClip, 8 + 3 * (bw + 6), y, bw, 26);
+    uiPlace(p.bPrune, std::max(8 + (p.bExtClip ? 4 : 3) * (bw + 6), W - 8 - 110), y, 110, 26);      // at the right, away from the buttons of one file
     if (pagePlays(p)) {
         y += 32;
         uiPlace(p.lblNow, 8, y, W - 16, 18);
@@ -387,10 +390,37 @@ void refreshReady(Page& p) {
 
 // ----------------------------------------------------------------- outputs list
 int outIndexOf(const Page& p, const std::string& path);
+// the last cell of every row is a button: LIKE, or filled when the file is liked
+LRESULT drawLikeCell(Page& p, NMLVCUSTOMDRAW* cd) {
+    switch (cd->nmcd.dwDrawStage) {
+    case CDDS_PREPAINT: return CDRF_NOTIFYITEMDRAW;
+    case CDDS_ITEMPREPAINT: return CDRF_NOTIFYSUBITEMDRAW;
+    case CDDS_ITEMPREPAINT | CDDS_SUBITEM: {
+        if (cd->iSubItem != kLikeCol) return CDRF_DODEFAULT;
+        const int row = (int)cd->nmcd.dwItemSpec;
+        RECT r;
+        if (row < 0 || row >= (int)p.outs.size() || p.outs[row].path.empty() || !ListView_GetSubItemRect(p.list, row, kLikeCol, LVIR_BOUNDS, &r)) return CDRF_DODEFAULT;
+        const bool on = likes::isLiked(p.outs[row].path);
+        HDC dc = cd->nmcd.hdc;
+        FillRect(dc, &r, GetSysColorBrush(COLOR_WINDOW));
+        InflateRect(&r, -4, -1);
+        HBRUSH br = CreateSolidBrush(on ? RGB(219, 39, 119) : RGB(243, 244, 246));
+        HPEN pen = CreatePen(PS_SOLID, 1, on ? RGB(190, 24, 93) : RGB(173, 178, 188));
+        HGDIOBJ ob = SelectObject(dc, br), op = SelectObject(dc, pen);
+        RoundRect(dc, r.left, r.top, r.right, r.bottom, 6, 6);
+        SelectObject(dc, ob); SelectObject(dc, op); DeleteObject(br); DeleteObject(pen);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, on ? RGB(255, 255, 255) : RGB(55, 65, 81));
+        DrawTextW(dc, on ? L"\u2665 LIKED" : L"\u2661 LIKE", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        return CDRF_SKIPDEFAULT;
+    }
+    }
+    return CDRF_DODEFAULT;
+}
 // header texts with a sort arrow on the active column
 void applyOutColumns(Page& p) {
-    static const wchar_t* base[] = {L"Result of", L"Output (this session)", L"Date", L"Size"};
-    for (int k = 0; k < 4; k++) {
+    static const wchar_t* base[] = {L"Result of", L"Output (this session)", L"Date", L"Size", L"Like"};
+    for (int k = 0; k < 5; k++) {
         std::wstring t = base[k]; if (k == p.sortCol) t += p.sortAsc ? L"  \u25B2" : L"  \u25BC";
         LVCOLUMNW c = {}; c.mask = LVCF_TEXT; c.pszText = &t[0]; ListView_SetColumn(p.list, k, &c);
     }
@@ -404,7 +434,7 @@ std::string fileDateText(unsigned long long ft) {
 void sortOuts(const Page& p, std::vector<OutItem>& v) {
     auto lower = [](std::string s) { for (auto& c : s) c = (char)tolower((unsigned char)c); return s; };
     auto less = [&](const OutItem& a, const OutItem& b) {
-        switch (p.sortCol) { case 1: return lower(a.name) < lower(b.name); case 2: return a.mtime < b.mtime; case 3: return a.size < b.size; default: return a.jobId < b.jobId; }
+        switch (p.sortCol) { case 1: return lower(a.name) < lower(b.name); case 2: return a.mtime < b.mtime; case 3: return a.size < b.size; case 4: return likes::isLiked(a.path) < likes::isLiked(b.path); default: return a.jobId < b.jobId; }
     };
     std::stable_sort(v.begin(), v.end(), [&](const OutItem& a, const OutItem& b) { return p.sortAsc ? less(a, b) : less(b, a); });
 }
@@ -449,6 +479,7 @@ void refreshOutputs(Page& p) {
         std::wstring wd = sys::widen(items[i].name); ListView_SetItemText(p.list, (int)i, 1, &wd[0]);
         std::wstring wt = sys::widen(fileDateText(items[i].mtime)); ListView_SetItemText(p.list, (int)i, 2, &wt[0]);
         std::wstring ws = sys::widen(sys::humanSize(items[i].size)); ListView_SetItemText(p.list, (int)i, 3, &ws[0]);
+        std::wstring wl = likes::isLiked(items[i].path) ? L"Liked" : L""; ListView_SetItemText(p.list, (int)i, kLikeCol, &wl[0]);   // (text for screen readers: the cell is drawn as a button)
     }
     // a freshly generated result becomes the selected one (so Play / Preview / Copy / Delete act on it); otherwise the selection stays on its file
     int want = -1;
@@ -535,6 +566,41 @@ void onOutputAction(Page& p, int id) {
         JobQueue::get().dropOutput(it.jobId, it.path);
         p.sig.clear(); refreshOutputs(p);
     }
+}
+
+void toggleLike(Page& p, int row) {
+    if (row < 0 || row >= (int)p.outs.size() || p.outs[row].path.empty()) return;
+    likes::setLiked(p.outs[row].path, !likes::isLiked(p.outs[row].path));
+    ListView_SetItemText(p.list, row, kLikeCol, (LPWSTR)(likes::isLiked(p.outs[row].path) ? L"Liked" : L""));
+    ListView_RedrawItems(p.list, row, row);
+}
+
+// Prune output: the files of this list (this session's results on this tab) go to the Recycle Bin, except the liked ones
+void onPrune(Page& p) {
+    const wchar_t* title = L"Dopplers Bakery";
+    for (auto& j : JobQueue::get().snapshot())
+        if (j.state == JobState::Queued || j.state == JobState::Held || j.state == JobState::Running || j.state == JobState::Paused) {
+            MessageBoxW(g_main, L"Jobs are still in the queue, and they may be using files from the output folder. Prune when the queue is finished.", title, MB_OK | MB_ICONINFORMATION); return;
+        }
+    std::vector<std::string> listed;
+    for (auto& o : p.outs) listed.push_back(o.path);
+    const std::vector<std::string> files = likes::prunable(listed);
+    if (files.empty()) { MessageBoxW(g_main, L"Nothing to prune: every file in this list is liked, or the list is empty.", title, MB_OK | MB_ICONINFORMATION); return; }
+    unsigned long long bytes = 0;
+    for (auto& f : files) bytes += sys::fileSize(f);
+    const std::wstring ask = L"Move " + std::to_wstring(files.size()) + L" files (" + sys::widen(sys::humanSize(bytes)) + L") to the Recycle Bin?\n\n"
+        L"These are the files of this list that you did not like. Other tabs and earlier sessions are not touched.";
+    if (MessageBoxW(g_main, ask.c_str(), L"Prune output", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
+    Player::get().release();                          // MCI keeps the loaded file open
+    std::wstring from;
+    for (auto& f : files) { from += sys::widen(f); from.push_back(0); }
+    from.push_back(0);
+    SHFILEOPSTRUCTW op = {}; op.hwnd = g_main; op.wFunc = FO_DELETE; op.pFrom = from.c_str();
+    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_WANTNUKEWARNING;     // (warns if a file is too big for the bin)
+    SHFileOperationW(&op);
+    for (auto& j : JobQueue::get().snapshot())
+        for (auto& o : j.outputs) if (!sys::exists(o)) JobQueue::get().dropOutput(j.id, o);
+    for (auto& pg : g_pages) { pg.sig.clear(); refreshOutputs(pg); }
 }
 
 void onCreateClicked(Page& p) {
@@ -672,6 +738,7 @@ LRESULT CALLBACK pageProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
             break;
         case IDC_SETTINGS: if (showModelSettings(g_main, p->kind)) refreshReady(*p); return 0;
         case IDC_PREVIEW: case IDC_COPY: case IDC_DELETE: onOutputAction(*p, LOWORD(wp)); return 0;
+        case IDC_PRUNE: onPrune(*p); return 0;
         case IDC_EXTEND:                                                // lengths beyond the five-minute trackbar, up to what the model can make
             for (auto& c : p->fc) if (!strcmp(c.f->key, extKeyOf(p->kind))) {
                 const int smax = extSliderMax(p->kind), mmax = extModelMax(p->kind);
@@ -708,11 +775,20 @@ LRESULT CALLBACK pageProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         }
         break;
     case WM_NOTIFY:
+        if (((NMHDR*)lp)->idFrom == IDC_OUTLIST && ((NMHDR*)lp)->code == NM_CUSTOMDRAW) return drawLikeCell(*p, (NMLVCUSTOMDRAW*)lp);
+        if (((NMHDR*)lp)->idFrom == IDC_OUTLIST && ((NMHDR*)lp)->code == NM_CLICK) {
+            const NMITEMACTIVATE* c = (NMITEMACTIVATE*)lp;
+            LVHITTESTINFO ht = {}; ht.pt = c->ptAction;
+            const int row = ListView_SubItemHitTest(p->list, &ht);
+            if (row >= 0 && ht.iSubItem == kLikeCol) toggleLike(*p, row);
+            return 0;
+        }
         if (((NMHDR*)lp)->idFrom == IDC_OUTLIST && ((NMHDR*)lp)->code == NM_DBLCLK) {
             // open the row that was double-clicked (the hit item of the notification), not whichever row the selection happens to be on
             LVHITTESTINFO ht = {}; GetCursorPos(&ht.pt); ScreenToClient(p->list, &ht.pt);
             int row = ListView_SubItemHitTest(p->list, &ht);
             if (row < 0) row = ((NMITEMACTIVATE*)lp)->iItem;
+            else if (ht.iSubItem == kLikeCol) return 0;          // a double click on LIKE does not open the file
             if (row >= 0 && row < (int)p->outs.size()) selectOut(*p, row);
             onOutputAction(*p, IDC_PREVIEW); return 0;
         }
@@ -874,13 +950,13 @@ void buildPage(Page& p, Kind kind) {
     SendMessageW(p.bSettings, WM_SETFONT, (WPARAM)btnFont(false), TRUE);
     p.list = uiMake(p.hwnd, WC_LISTVIEWW, "", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP, IDC_OUTLIST, WS_EX_CLIENTEDGE);
     ListView_SetExtendedListViewStyle(p.list, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
-    const wchar_t* cols[] = {L"Result of", L"Output (this session)", L"Date", L"Size"}; int cw[] = {80, 280, 130, 80};
-    for (int k = 0; k < 4; k++) { LVCOLUMNW c = {}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)cols[k]; c.cx = cw[k]; ListView_InsertColumn(p.list, k, &c); }
+    const wchar_t* cols[] = {L"Result of", L"Output (this session)", L"Date", L"Size", L"Like"}; int cw[] = {80, 280, 130, 80, kLikeW};
+    for (int k = 0; k < 5; k++) { LVCOLUMNW c = {}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)cols[k]; c.cx = cw[k]; ListView_InsertColumn(p.list, k, &c); }
     {   // what the user set last time: height of the results list and of the prompt box, how the list is sorted
         Settings& s = Settings::get(); const std::string k = kindKey(kind);
         p.outH = std::min(900, std::max(60, s.uiInt("outh_" + k, 120)));
         for (auto& f : fieldsOf(kind)) if (f.type == FT::Multi) p.fx[f.key] = std::min(1500, std::max(-80, s.uiInt("fx_" + k + "_" + f.key, isMainPrompt(f) ? s.uiInt("prompt_extra_" + k, 0) : 0)));
-        p.sortCol = std::min(3, std::max(0, s.uiInt("outsort_" + k, 0))); p.sortAsc = s.uiInt("outasc_" + k, 0) != 0;
+        p.sortCol = std::min(4, std::max(0, s.uiInt("outsort_" + k, 0))); p.sortAsc = s.uiInt("outasc_" + k, 0) != 0;
         applyOutColumns(p);
     }
     bool audio = isAudio(kind);
@@ -888,6 +964,7 @@ void buildPage(Page& p, Kind kind) {
     p.bPreview = uiMake(p.hwnd, L"BUTTON", music ? "Play / Stop latest (F3)" : audio ? "Play / Stop" : "Preview", BS_PUSHBUTTON | WS_TABSTOP, IDC_PREVIEW);
     p.bCopy = uiMake(p.hwnd, L"BUTTON", kind == Kind::LLM ? "Copy text" : "Copy file", BS_PUSHBUTTON | WS_TABSTOP, IDC_COPY);
     p.bDelete = uiMake(p.hwnd, L"BUTTON", music ? "Delete (Shift+Del)" : "Delete", BS_PUSHBUTTON | WS_TABSTOP, IDC_DELETE);
+    p.bPrune = uiMake(p.hwnd, L"BUTTON", "Prune output", BS_PUSHBUTTON | WS_TABSTOP, IDC_PRUNE);
     if (kind == Kind::Video) p.bExtClip = uiMake(p.hwnd, L"BUTTON", "Extend...", BS_PUSHBUTTON | WS_TABSTOP, IDC_EXTCLIP);
     if (audio) {
         p.lblNow = uiMake(p.hwnd, L"STATIC", "Nothing playing", SS_LEFT | SS_ENDELLIPSIS);

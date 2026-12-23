@@ -11,6 +11,7 @@
 #include "ltx/ltx_upscaler.h"
 #include "util/mp4.h"
 #include "util/png.h"
+#include "util/recent.h"
 #include "util/sys.h"
 
 namespace {
@@ -83,6 +84,9 @@ bool encodeStart(const LtxVae& vae, const ImageRgb& img, int lh, int lw, std::ve
     if (getenv("LTX_DEBUG")) { float lo = 1e9f, hi = -1e9f; for (float v : frame) { lo = std::min(lo, v); hi = std::max(hi, v); } fprintf(stderr, "start image latent: min %.3f max %.3f\n", lo, hi); }
     return true;
 }
+// The conditioning of a prompt (Gemma's 48 layers + the connectors). Kept by prompt and by the files it came from, so it outlives releasing the models.
+struct TextContext { std::vector<float> vctx, actx; int Lv = 0, La = 0; };
+Recent<TextContext> g_text(8);
 }  // namespace
 
 bool LtxModels::open(const LtxFiles& f, float strength, std::string& err) {
@@ -106,12 +110,16 @@ bool ltxGenerate(LtxModels& models, const LtxGenParams& p, LtxResult& out, const
     // ---- text
     say(0.0f, "encoding the prompt");
     LtxDitInput base; base.frameRate = (float)p.fps;
-    {   LtxTextEncoder te; if (!te.openShared(&models.gemma, &models.ck, err)) return false;
+    const std::string textKey = files.gemma + '\n' + files.checkpoint + '\n' + files.lora + '\n' + std::to_string(models.loraStrength) + '\n' + p.prompt;
+    if (const TextContext* c = g_text.find(textKey)) { base.vctx = c->vctx; base.actx = c->actx; base.Lv = c->Lv; base.La = c->La; }
+    else {
+        LtxTextEncoder te; if (!te.openShared(&models.gemma, &models.ck, err)) return false;
         const std::vector<int> ids = te.tokenize(p.prompt); const int n = (int)ids.size();
         std::vector<std::vector<float>> hid;
         if (!te.gemmaHidden(ids, hid, [&](int l) { say(0.0f + 0.05f * l / 48.f, "text encoder: layer " + std::to_string(l + 1) + "/48"); }, err)) return false;
         std::vector<float> pv, pa; if (!te.project(hid, n, pv, pa, err)) return false;
         if (!te.connector(true, pv, n, base.vctx, base.Lv, err) || !te.connector(false, pa, n, base.actx, base.La, err)) return false;
+        if (finiteAll(base.vctx) && finiteAll(base.actx)) g_text.put(textKey, {base.vctx, base.actx, base.Lv, base.La});   // never keep a broken encoding
     }
     // ---- start image and shared pieces
     LtxVae vae; vae.ckpt = &ck;

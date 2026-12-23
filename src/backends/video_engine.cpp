@@ -14,6 +14,7 @@
 #include "util/crashlog.h"
 #include "util/image_io.h"
 #include "util/mp4.h"
+#include "util/recent.h"
 #include "util/sys.h"
 
 namespace {
@@ -32,12 +33,16 @@ const char* kVideoSystemPrompt =
     "movement), the lighting and colors, the mood and fine visual details (textures, weather, particles, reflections), and the sounds (ambience, effects, "
     "music, and any speech in quotes). Keep everything the user asked for and do not contradict it. No titles, lists, comments or quotation marks around "
     "the answer: output only the prompt.";
+Recent<std::string> g_expanded(32);                // rewrites already made: a repeated job does not load the chat model at all
 // 0 = expanded, 1 = skipped (note says why), 2 = cancelled
 int expandVideoPrompt(const Json& p, const Job& job, const std::string& prompt, double seconds, JobCtl& ctl, std::string& out, std::string& note) {
     std::string model = p.str("llm");
     if (model.size() < 5) model.clear(); else { std::string ext = model.substr(model.size() - 5); for (auto& c : ext) c = (char)tolower((unsigned char)c); if (ext != ".gguf") model.clear(); }
     if (model.empty()) model = Settings::get().resolvedSelection(Kind::LLM, "model");
     if (model.empty()) { note = "prompt not expanded: no GGUF chat model selected (LLM tab or Model settings)"; return 1; }
+    // everything that shapes the rewrite; a random seed (-1) is part of the key as "-1", so pressing Create again keeps the text and varies only the video
+    const std::string key = model + '\n' + std::to_string((int)std::lround(seconds)) + '\n' + std::to_string((long long)p.num("seed", -1)) + '\n' + prompt;
+    if (const std::string* e = g_expanded.find(key)) { out = *e; releaseLLM(); return 0; }      // (a chat model left loaded still makes room for the video one)
     Job j; j.id = job.id; j.kind = Kind::LLM;
     Json q = Json::object();
     q["model"] = model;
@@ -52,6 +57,7 @@ int expandVideoPrompt(const Json& p, const Job& job, const std::string& prompt, 
     const size_t a = cap.text.find_first_not_of(" \r\n\t");
     if (a == std::string::npos) { note = "prompt not expanded: the chat model returned nothing"; return 1; }
     out = cap.text.substr(a, cap.text.find_last_not_of(" \r\n\t") - a + 1);
+    g_expanded.put(key, out);
     return 0;
 }
 

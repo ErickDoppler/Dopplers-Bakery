@@ -15,6 +15,7 @@
 #include "krea2/sampling.h"
 #include "util/sys.h"
 #include "util/mp3.h"
+#include "util/recent.h"
 #include "util/wav.h"
 
 namespace {
@@ -24,6 +25,12 @@ struct AudioEngines {
     SaDiT dit;
     SaVae vae;
 } g;
+
+// What a repeated job can reuse: the LLM's rewrite of the prompt and the text encoder's output.
+struct Encoded { std::vector<float> text; int tokens; };
+Recent<std::string> g_expanded(32);
+Recent<Encoded> g_encoded(32);
+
 std::string lowerStr(std::string s) { for (auto& c : s) c = (char)tolower((unsigned char)c); return s; }
 double secs(std::chrono::steady_clock::time_point a) { return std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count(); }
 
@@ -54,6 +61,9 @@ int expandPrompt(const Json& p, const Job& job, const std::string& prompt, int l
     if (model.empty()) { note = "prompt not expanded: no GGUF LLM selected (LLM tab or Model settings)"; return 1; }
     std::string sys = systemPrompt(p.str("mode", "Music"));
     if (sys.empty()) { note = "prompt not expanded: system prompts missing"; return 1; }
+    // everything that shapes the rewrite; a random seed (-1) is part of the key as "-1", so pressing Create again keeps the text and varies only the sound
+    const std::string key = model + '\n' + p.str("mode", "Music") + '\n' + std::to_string(lengthSec) + '\n' + std::to_string((long long)p.num("seed", -1)) + '\n' + prompt;
+    if (const std::string* e = g_expanded.find(key)) { out = *e; return 0; }
     Job j; j.id = job.id; j.kind = Kind::LLM;
     Json q = Json::object();
     q["model"] = model;
@@ -67,6 +77,7 @@ int expandPrompt(const Json& p, const Job& job, const std::string& prompt, int l
     size_t a = cap.text.find_first_not_of(" \r\n\t");
     if (a == std::string::npos) { note = "prompt not expanded: the LLM returned nothing"; return 1; }
     out = cap.text.substr(a, cap.text.find_last_not_of(" \r\n\t") - a + 1);
+    g_expanded.put(key, out);
     return 0;
 }
 
@@ -138,9 +149,16 @@ bool runAudio(const Job& job, JobCtl& ctl, std::string& err) {
 
     // ---- conditioning
     ctl.progress(0.12f, "encoding prompt");
-    std::vector<int> ids = g.te.tokenize(prompt);
+    const std::string encKey = tePath + '\n' + prompt;
     std::vector<float> text;
-    if (!g.te.encode(ids, text, err)) return false;
+    int tokens = 0;
+    if (const Encoded* e = g_encoded.find(encKey)) { text = e->text; tokens = e->tokens; }
+    else {
+        std::vector<int> ids = g.te.tokenize(prompt);
+        if (!g.te.encode(ids, text, err)) return false;
+        tokens = (int)ids.size();
+        g_encoded.put(encKey, {text, tokens});
+    }
 
     // ---- sampling
     std::vector<float> sigmas = simpleSigmas(steps);
@@ -152,7 +170,7 @@ bool runAudio(const Job& job, JobCtl& ctl, std::string& err) {
     auto tSample = std::chrono::steady_clock::now();
     for (int i = 0; i < nSteps; i++) {
         if (!ctl.checkpoint()) { err = "cancelled"; return false; }
-        if (!g.dit.forward(x, T, sigmas[i], text, (int)ids.size(), secondsTotal, v, err)) return false;
+        if (!g.dit.forward(x, T, sigmas[i], text, tokens, secondsTotal, v, err)) return false;
         const float s = sigmas[i], sn = sigmas[i + 1];
         if (sampler == "euler") {
             for (size_t k = 0; k < x.size(); k++) { float den = x[k] - v[k] * s; x[k] = sn == 0 ? den : x[k] + (x[k] - den) / s * (sn - s); }
