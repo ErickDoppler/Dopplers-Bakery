@@ -16,6 +16,7 @@
 #include "util/crashlog.h"
 #include "util/image_io.h"
 #include "util/png.h"
+#include "util/recent.h"
 #include "util/sys.h"
 
 namespace {
@@ -31,6 +32,10 @@ struct Engines {
     QwenTokenizer tok;
     bool tokOk = false;
 } g;
+
+// the text encoder's output of the last prompts: a repeated job only gets a new seed, so it goes straight to sampling
+struct Conditioning { std::vector<float> ctx; int seq = 0; };
+Recent<Conditioning> g_cond(16);
 
 double secs(std::chrono::steady_clock::time_point a) { return std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count(); }
 std::string trim(const std::string& s) { size_t a = s.find_first_not_of(" \r\n\t"), b = s.find_last_not_of(" \r\n\t"); return a == std::string::npos ? "" : s.substr(a, b - a + 1); }
@@ -174,9 +179,16 @@ bool runImage(const Job& job, JobCtl& ctl, std::string& err) {
     if (!ctl.checkpoint()) { err = "cancelled"; return false; }
     ctl.progress(0.14f, "encoding prompt");
     std::vector<float> ctxPos, ctxNeg; int seqPos = 0, seqNeg = 0;
-    if (!g.te.encode(g.tok.encode(krea2Template(prompt)), ctxPos, seqPos, err)) return false;
+    const auto encode = [&](const std::string& text, std::vector<float>& ctx, int& seq) {
+        const std::string key = tePath + '\n' + std::to_string(bits) + '\n' + text;      // the file and its weight bits shape the result
+        if (const Conditioning* c = g_cond.find(key)) { ctx = c->ctx; seq = c->seq; return true; }
+        if (!g.te.encode(g.tok.encode(krea2Template(text)), ctx, seq, err)) return false;
+        g_cond.put(key, {ctx, seq});
+        return true;
+    };
+    if (!encode(prompt, ctxPos, seqPos)) return false;
     logLine("image: " + std::to_string(seqPos) + " text tokens, " + std::to_string((latH / 2) * (latW / 2)) + " image tokens");
-    if (useCfg && !g.te.encode(g.tok.encode(krea2Template(neg)), ctxNeg, seqNeg, err)) return false;
+    if (useCfg && !encode(neg, ctxNeg, seqNeg)) return false;
 
     // ---- sampling in latent space (DiT needs even latent sizes; extra border is cropped afterwards)
     const int Hp = latH + (latH & 1), Wp = latW + (latW & 1);
